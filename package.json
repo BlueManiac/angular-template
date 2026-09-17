@@ -1,0 +1,51 @@
+{
+  "name": "angular-fullstack-template",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --project unit --project component",
+    "test:watch": "vitest --project unit --project component",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:browser:watch": "vitest --config vitest.browser.config.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:sql": "bun src/infrastructure/db/local-sql.ts file:local.db",
+    "db:studio": "drizzle-kit studio"
+  },
+  "dependencies": {
+    "@analogjs/router": "2.7.2",
+    "@angular/common": "22.1.7",
+    "@angular/compiler": "22.1.7",
+    "@angular/core": "22.1.7",
+    "@angular/platform-browser": "22.1.7",
+    "@angular/platform-browser-dynamic": "22.1.7",
+    "@angular/platform-server": "22.1.7",
+    "@angular/router": "22.1.7",
+    "@angular/ssr": "22.1.7",
+    "@libsql/client": "0.15.15",
+    "drizzle-orm": "0.45.2",
+    "front-matter": "4.0.2",
+    "rxjs": "7.8.2",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@analogjs/platform": "2.7.2",
+    "@analogjs/vite-plugin-angular": "2.7.2",
+    "@analogjs/vitest-angular": "2.7.2",
+    "@angular/build": "22.1.7",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/user-event": "14.6.7",
+    "@types/node": "24.13.5",
+    "@vitest/browser": "4.0.8",
+    "@vitest/browser-preview": "4.0.8",
+    "drizzle-kit": "0.31.10",
+    "happy-dom": "20.14.5",
+    "typescript": "6.0.3",
+    "vite": "7.3.6",
+    "vitest": "4.0.8",
+    "vitest-browser-angular": "0.5.1"
+  }
+}
