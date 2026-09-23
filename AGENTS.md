@@ -24,7 +24,6 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 
 ## Testing
 
-- Default to targeted testing: run the smallest feature- or file-scoped test that covers the change first.
 - Normal component tests use happy-dom and live beside their feature.
 - Use Browser Mode only for behavior that depends on a real browser and is not reliably covered by happy-dom, such as focus or keyboard interactions, layout-sensitive DOM behavior, navigation, browser APIs, or browser-only libraries.
 - Do not run Browser Mode for unit or component changes that happy-dom covers.

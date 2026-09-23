@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 export type ServiceStatus = 'degraded' | 'error' | 'pending' | 'ready';
 
-export type ServiceState = {
+export type ServiceState<TDiagnostic = string> = {
   status: ServiceStatus;
   updatedAt: string;
   server: {
@@ -11,14 +11,14 @@ export type ServiceState = {
     heartbeatAt: string;
     url?: string;
   };
-  diagnostics: string[];
+  diagnostics: TDiagnostic[];
 };
 
 export function serviceStateFile(serviceName: string): string {
   return resolve('.agent', serviceName, 'service.json');
 }
 
-export async function persistServiceState(serviceName: string, state: ServiceState): Promise<void> {
+export async function persistServiceState<TDiagnostic>(serviceName: string, state: ServiceState<TDiagnostic>): Promise<void> {
   const stateFile = serviceStateFile(serviceName);
   const stateDirectory = resolve(stateFile, '..');
   state.updatedAt = new Date().toISOString();
