@@ -44,14 +44,30 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 - Use `bun run db:sql -- "SELECT * FROM users"` for ad hoc queries against local `local.db`; pass bound parameters as a JSON array.
 - Never rewrite an applied migration to represent a new schema change.
 
-## Agent Workflow
-
-- Inspect the owning feature before changing shared or infrastructure code.
-- Make small edits, run targeted tests, then typecheck and build when appropriate.
-- Keep temporary artifacts created for agent work in `.agent/`.
-- Inspect `.agent/issues.json` after relevant runtime or HMR changes.
-- Do not weaken strictness or introduce broad abstractions to bypass local problems.
-
 ## Definition Of Done
 
-A change is complete when its behavior works, feature boundaries remain clear, relevant tests pass, strict types pass, and no relevant runtime or build errors remain.
+A change is complete when its behavior works, feature boundaries remain clear, incremental validation is healthy for the current workspace revision, and the final production build has no relevant errors.
+
+## Workflow
+
+- Inspect the owning feature before changing shared or infrastructure code.
+- Keep temporary artifacts created for agent work in `.agent/`.
+
+## Runtime Validation
+
+- Use `bun run service:status` as the first validation step after an edit. It reports a compact summary for each registered service and waits for a pending status to settle. The command accepts one or more service names and reads `.agent/<service>/service.json` for each.
+- When typecheck and test watcher services are available, validate the current iteration with one call: `bun run service:status dev-server-state typecheck test`. A healthy result means each watcher has successfully processed the current workspace revision.
+- If a service is missing, stale, degraded, or in `error`, inspect its `stateFile` and recover or run the smallest relevant one-shot validation. Do not treat Vite's on-demand compilation result as project-wide validation.
+- Run the full production build once as final validation, after incremental services are healthy and the task is otherwise complete.
+- Do not weaken strictness or introduce broad abstractions to bypass local problems.
+
+## Services
+
+- Treat `.agent/<service>/service.json` as authoritative before starting, stopping, restarting, or validating a registered service.
+- `ready` means available with no diagnostics; `degraded` means available with diagnostics; `error` means the service failed. A fresh heartbeat confirms the recorded service is live.
+
+### Development Server
+
+- Never run more than one development server. Default to the user-managed service; start an agent-managed service with `AGENT_DEV_SERVER=1` only when no recorded service is live.
+- Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state; run `bun run service:restart` to request a loopback restart from the active Vite process. Restart activity is logged in `.agent/dev-server-control/history.jsonl`.
+- Stale clients are removed automatically. Do not run builds or start another server while the recorded service is `ready` or `degraded`.

@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "service:status": "bun src/infrastructure/agent/service-status.ts dev-server-state",
+    "service:restart": "bun src/infrastructure/agent/service-restart.ts dev-server-state",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit --project component",
