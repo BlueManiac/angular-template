@@ -13,7 +13,7 @@ function isLocalServiceUrl(value: string): boolean {
 async function main(): Promise<void> {
   const [serviceName] = process.argv.slice(2);
   if (!serviceName || !/^[a-z][a-z0-9-]*$/.test(serviceName)) {
-    throw new Error('Usage: bun run service:restart -- <service-directory>');
+    throw new Error('Usage: bun run dev:restart');
   }
 
   const stateFile = resolve('.agent', serviceName, 'service.json');

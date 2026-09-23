@@ -46,7 +46,7 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 
 ## Definition Of Done
 
-A change is complete when its behavior works, feature boundaries remain clear, incremental validation is healthy for the current workspace revision, and the final production build has no relevant errors.
+A change is complete when its behavior works, feature boundaries remain clear, incremental validation is healthy, and server or build-path changes pass a final production build.
 
 ## Workflow
 
@@ -55,10 +55,10 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 
 ## Runtime Validation
 
-- Use `bun run service:status` as the first validation step after an edit. It reports a compact summary for each registered service and waits for a pending status to settle. The command accepts one or more service names and reads `.agent/<service>/service.json` for each.
-- When typecheck and test watcher services are available, validate the current iteration with one call: `bun run service:status dev-server-state typecheck test`. A healthy result means each watcher has successfully processed the current workspace revision.
+- Use `bun run services:status` as the first validation step after an edit. It reports a compact summary for the development server, typecheck watcher, and test watcher, and waits for a pending status to settle.
+- Start `bun run typecheck:watch` and `bun run test:watch` as persistent services. A healthy status result means each watcher has completed successfully.
 - If a service is missing, stale, degraded, or in `error`, inspect its `stateFile` and recover or run the smallest relevant one-shot validation. Do not treat Vite's on-demand compilation result as project-wide validation.
-- Run the full production build once as final validation, after incremental services are healthy and the task is otherwise complete.
+- Run the full production build once as final validation only when the change affects server code or the production build path. Otherwise, healthy incremental services are sufficient.
 - Do not weaken strictness or introduce broad abstractions to bypass local problems.
 
 ## Services
@@ -69,5 +69,6 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 ### Development Server
 
 - Never run more than one development server. Default to the user-managed service; start an agent-managed service with `AGENT_DEV_SERVER=1` only when no recorded service is live.
-- Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state; run `bun run service:restart` to request a loopback restart from the active Vite process. Restart activity is logged in `.agent/dev-server-control/history.jsonl`.
+- Use `bun run services:watch` to start the development server, typecheck watcher, and test watcher together when no development server is already live.
+- Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state; run `bun run dev:restart` to request a loopback restart from the active Vite process. Restart activity is logged in `.agent/dev-server-control/history.jsonl`.
 - Stale clients are removed automatically. Do not run builds or start another server while the recorded service is `ready` or `degraded`.

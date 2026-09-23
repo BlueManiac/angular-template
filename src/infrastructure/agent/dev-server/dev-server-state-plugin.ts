@@ -64,7 +64,7 @@ const maxDiagnostics = 10;
 const clientObserverModuleId = 'virtual:agent-dev-client-observer';
 const resolvedClientObserverModuleId = `\0${clientObserverModuleId}`;
 const clientObserverModuleUrl = `/@id/__x00__${clientObserverModuleId}`;
-const clientObserverEntry = resolve('src/infrastructure/agent/dev-client-observer.ts');
+const clientObserverEntry = resolve('src/infrastructure/agent/dev-server/dev-client-observer.ts');
 
 type HistoryEntry = {
   timestamp: string;

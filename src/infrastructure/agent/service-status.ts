@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
-
-type ServiceStatus = 'degraded' | 'error' | 'pending' | 'ready';
+import type { ServiceStatus } from './service-state';
 
 type ServiceState = {
   status: ServiceStatus;
@@ -70,33 +69,34 @@ async function readFinalState(stateFile: string, serviceName: string, settleTime
     if (!parsed) {
       throw new Error(`Invalid ${serviceName} service state: ${stateFile}`);
     }
-    if (parsed.status !== 'pending') {
-      return parsed;
+    if (parsed.status === 'pending') {
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for ${serviceName} service status to settle: ${stateFile}`);
+      }
+      await wait(settlePollIntervalMs);
+      continue;
     }
-    if (Date.now() >= deadline) {
-      throw new Error(`Timed out waiting for ${serviceName} service status to settle: ${stateFile}`);
-    }
-    await wait(settlePollIntervalMs);
+    return parsed;
   }
 }
 
 async function inspectService(serviceName: string): Promise<ServiceStatusRecord> {
   const stateFile = resolve('.agent', serviceName, 'service.json');
   try {
-    const parsed = await readFinalState(stateFile, serviceName, settleTimeoutMs);
-    const heartbeatAgeMs = Date.now() - Date.parse(parsed.server.heartbeatAt);
-    const available = isProcessLive(parsed.server.pid) && Number.isFinite(heartbeatAgeMs) && heartbeatAgeMs >= 0 && heartbeatAgeMs <= heartbeatTimeoutMs;
-    const status = available ? parsed.status : 'error';
+    const state = await readFinalState(stateFile, serviceName, settleTimeoutMs);
+    const heartbeatAgeMs = Date.now() - Date.parse(state.server.heartbeatAt);
+    const available = isProcessLive(state.server.pid) && Number.isFinite(heartbeatAgeMs) && heartbeatAgeMs >= 0 && heartbeatAgeMs <= heartbeatTimeoutMs;
+    const status = available ? state.status : 'error';
 
     return {
       service: serviceName,
       stateFile: relative(process.cwd(), stateFile),
       status,
       available,
-      pid: parsed.server.pid,
-      ...(parsed.server.url ? { url: parsed.server.url } : {}),
+      pid: state.server.pid,
+      ...(state.server.url ? { url: state.server.url } : {}),
       heartbeatAgeMs,
-      diagnostics: parsed.diagnostics.length,
+      diagnostics: state.diagnostics.length,
     };
   } catch (error) {
     return {
@@ -112,7 +112,7 @@ async function inspectService(serviceName: string): Promise<ServiceStatusRecord>
 async function main(): Promise<void> {
   const serviceNames = process.argv.slice(2);
   if (serviceNames.length === 0 || serviceNames.some((serviceName) => !/^[a-z][a-z0-9-]*$/.test(serviceName))) {
-    throw new Error('Usage: bun run service:status -- <service-directory> [service-directory...]');
+    throw new Error('Usage: bun run services:status -- <service-directory> [service-directory...]');
   }
 
   const services = await Promise.all(serviceNames.map(inspectService));
@@ -120,7 +120,7 @@ async function main(): Promise<void> {
     console.log(JSON.stringify(service));
   }
 
-  if (services.some((service) => service.status === 'error')) {
+  if (services.some((service) => service.status !== 'ready')) {
     process.exitCode = 1;
   }
 }

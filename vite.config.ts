@@ -1,8 +1,8 @@
 import platformPlugin from '@analogjs/platform';
 import { defineConfig } from 'vite';
-import { agentDevServerControlPlugin } from './src/infrastructure/agent/dev-server-control-plugin';
-import { agentDevServerNitroDiagnostics } from './src/infrastructure/agent/dev-server-state-nitro-diagnostics';
-import { agentDevServerStatePlugin } from './src/infrastructure/agent/dev-server-state-plugin';
+import { agentDevServerControlPlugin } from './src/infrastructure/agent/dev-server/dev-server-control-plugin';
+import { agentDevServerNitroDiagnostics } from './src/infrastructure/agent/dev-server/dev-server-state-nitro-diagnostics';
+import { agentDevServerStatePlugin } from './src/infrastructure/agent/dev-server/dev-server-state-plugin';
 
 export default defineConfig(({ command }) => {
   const devServerState = agentDevServerStatePlugin({ observeClientRuntime: command === 'serve' });
