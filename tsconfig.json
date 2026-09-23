@@ -18,8 +18,7 @@
   "angularCompilerOptions": {
     "strictTemplates": true,
     "strictInjectionParameters": true,
-    "strictInputAccessModifiers": true,
-    "enableResourceInlining": true
+    "strictInputAccessModifiers": true
   },
   "include": ["src/**/*.ts", "vite.config.ts", "vitest.config.ts", "drizzle.config.ts"],
   "exclude": ["src/**/*.spec.ts", "src/**/*.browser.spec.ts"]

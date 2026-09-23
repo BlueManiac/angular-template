@@ -1,7 +1,7 @@
 import { createClient } from '@libsql/client';
 
 type SqlArgument = string | number | null;
-const usage = 'Usage: bun run db:sql -- "SELECT * FROM users WHERE email = ?" "[\"name@example.com\"]"';
+const usage = String.raw`Usage: bun run db:sql -- "SELECT * FROM users WHERE email = ?" "[\"name@example.com\"]"`;
 
 function parseArguments(rawArguments: string | undefined): SqlArgument[] {
   if (rawArguments === undefined) {

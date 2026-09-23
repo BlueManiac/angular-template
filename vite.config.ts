@@ -1,4 +1,5 @@
 import platformPlugin from '@analogjs/platform';
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import { agentDevServerControlPlugin } from './src/infrastructure/agent/dev-server/dev-server-control-plugin';
 import { agentDevServerNitroDiagnostics } from './src/infrastructure/agent/dev-server/dev-server-state-nitro-diagnostics';
@@ -8,6 +9,7 @@ export default defineConfig(({ command }) => {
   const devServerState = agentDevServerStatePlugin({ observeClientRuntime: command === 'serve' });
   return {
     plugins: [
+      tailwindcss(),
       devServerState.plugin,
       agentDevServerControlPlugin(),
       platformPlugin({

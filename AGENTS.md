@@ -15,6 +15,7 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 - Prefer signal inputs, outputs, models and queries over decorator APIs.
 - Use modern template control flow.
 - Use Observables only for genuinely stream-oriented APIs.
+- Put template bindings and directives before long static attributes.
 
 ## TypeScript
 

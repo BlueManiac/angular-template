@@ -2,11 +2,11 @@ import angular from '@analogjs/vite-plugin-angular';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  plugins: [angular({ include: ['src/**/*.page.ts'], tsconfig: 'tsconfig.app.json' })],
+  plugins: [angular({ include: ['src/**/*.ts'], tsconfig: 'tsconfig.app.json' })],
   test: {
     projects: [
       {
-        plugins: [angular({ include: ['src/**/*.page.ts'], tsconfig: 'tsconfig.app.json' })],
+        plugins: [angular({ include: ['src/**/*.ts'], tsconfig: 'tsconfig.app.json' })],
         test: {
           name: 'component',
           environment: 'happy-dom',

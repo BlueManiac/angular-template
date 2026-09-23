@@ -1,35 +1,22 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ButtonComponent } from '../../shared/button.component';
 
 @Component({
   selector: 'app-home-page',
   template: `
-    <main class="shell">
-      <p class="eyebrow">Angular + Analog starter</p>
-      <h1>Build close to the behavior.</h1>
-      <p class="intro">A compact full-stack template for fast, typed feature work.</p>
-      <section class="counter" aria-labelledby="counter-title">
+    <p class="font-mono text-xs font-semibold tracking-widest text-accent uppercase">Angular + Analog starter</p>
+    <h1 class="mt-3 max-w-2xl font-display text-5xl font-bold leading-tight sm:text-7xl">Build close to the behavior.</h1>
+    <p class="mt-6 max-w-xl text-xl leading-relaxed">A compact full-stack template for fast, typed feature work.</p>
+      <section class="mt-12 flex max-w-xl flex-col gap-6 rounded-xl border border-border bg-surface p-6 shadow-sm sm:flex-row sm:items-end sm:justify-between" aria-labelledby="counter-title">
         <div>
-          <p class="eyebrow">Signal check</p>
-          <h2 id="counter-title">{{ count() }} local edits</h2>
-          <p class="muted">Doubled value: {{ doubled() }}</p>
+          <p class="font-mono text-xs font-semibold tracking-widest text-accent uppercase">Signal check</p>
+          <h2 id="counter-title" class="mt-3 font-display text-2xl font-bold">{{ count() }} local edits</h2>
+          <p class="mt-2 text-muted">Doubled value: {{ doubled() }}</p>
         </div>
-        <button type="button" (click)="increment()">Increment</button>
+          <app-button (pressed)="increment()">Increment</app-button>
       </section>
-    </main>
   `,
-  styles: `
-    :host { display: block; min-height: 100dvh; color: #18313a; background: radial-gradient(circle at 15% 10%, #f5d6b7, transparent 32%), linear-gradient(135deg, #edf5f1, #d9e5ed); }
-    .shell { max-width: 860px; margin: 0 auto; padding: 12rem 2rem 6rem; }
-    .eyebrow { margin: 0 0 1rem; color: #bb4e32; font: 700 .75rem/1.2 ui-monospace, SFMono-Regular, monospace; letter-spacing: .12em; text-transform: uppercase; }
-    h1 { max-width: 680px; margin: 0; font: 700 clamp(3.5rem, 9vw, 7rem)/.92 Georgia, serif; letter-spacing: 0; }
-    .intro { max-width: 34rem; margin: 2rem 0 4rem; font: 400 1.25rem/1.5 Georgia, serif; }
-    .counter { display: flex; align-items: end; justify-content: space-between; gap: 2rem; max-width: 560px; padding: 1.5rem; border: 1px solid #18313a; background: rgba(255,255,255,.35); }
-    h2 { margin: 0; font: 700 1.65rem/1.1 Georgia, serif; }
-    .muted { margin: .6rem 0 0; color: #527078; }
-    button { border: 0; padding: .8rem 1rem; color: #f8f3ea; background: #18313a; font: 700 .9rem/1 ui-monospace, SFMono-Regular, monospace; cursor: pointer; }
-    button:hover { background: #bb4e32; }
-    @media (max-width: 600px) { .shell { padding: 7rem 1.25rem 3rem; } .counter { align-items: start; flex-direction: column; } }
-  `,
+        imports: [ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class HomePage {
