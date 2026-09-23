@@ -25,6 +25,8 @@ const state: ServiceState<TestDiagnostic> = {
   diagnostics: [],
 };
 let writes = Promise.resolve();
+let latestCycle = 0;
+const activeCycles: number[] = [];
 
 function persist(): void {
   const snapshot: ServiceState<TestDiagnostic> = {
@@ -69,17 +71,25 @@ function moduleDiagnostics(module: TestModule): TestDiagnostic[] {
 }
 
 function startCycle(): void {
+  latestCycle += 1;
+  activeCycles.push(latestCycle);
   state.status = 'pending';
   state.diagnostics = [];
   persist();
 }
 
-function finishCycle(testModules: readonly TestModule[], reason: TestRunEndReason, unhandledErrors: readonly unknown[]): void {
+function finishCycle(cycle: number, testModules: readonly TestModule[], reason: TestRunEndReason, unhandledErrors: readonly unknown[]): void {
+  if (cycle !== latestCycle) {
+    return;
+  }
+
   state.status = reason === 'passed' ? 'ready' : 'degraded';
-  const diagnostics = [
-    ...testModules.flatMap(moduleDiagnostics),
-    ...unhandledErrors.map((error) => diagnostic('unhandled-error', error)),
-  ];
+  const diagnostics = reason === 'passed'
+    ? []
+    : [
+      ...testModules.flatMap(moduleDiagnostics),
+      ...unhandledErrors.map((error) => diagnostic('unhandled-error', error)),
+    ];
   state.diagnostics = [
     ...diagnostics,
     ...(reason === 'passed' || diagnostics.length > 0 ? [] : [diagnostic('run-failure', `Vitest run ${reason}.`)]),
@@ -101,7 +111,10 @@ class TestServiceReporter implements Reporter {
   }
   onTestRunEnd(...args: Parameters<TestRunEnd>) {
     const [testModules, unhandledErrors, reason] = args;
-    return finishCycle(testModules, reason, unhandledErrors);
+    const cycle = activeCycles.shift();
+    if (cycle !== undefined) {
+      return finishCycle(cycle, testModules, reason, unhandledErrors);
+    }
   }
 }
 
