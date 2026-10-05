@@ -55,12 +55,11 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 
 ## Runtime Validation
 
-- Use `bun run services:status` as the first validation step after an edit. It reports a compact summary for the development server, typecheck watcher, and test watcher, and waits for a pending status to settle.
-- Use the registered typecheck and test watchers for routine validation; do not run `bun run typecheck` or `bun run test` as one-shot substitutes.
-- If the full service set is not running and no development server is live, use `bun run services:watch` to start all three services. If a development server is live but a watcher is missing or unhealthy, inspect its state file and start or recover only that watcher with `bun run typecheck:watch` or `bun run test:watch`.
-- `bun run services:watch` always starts a new Vite process. Never run it while another development server is live. For an explicitly requested full service reset, inspect the registered service state, stop the recorded server, then start `bun run services:watch`.
-- A healthy status result means each watcher has completed successfully.
-- Do not run `bun run typecheck` or `bun run test` manually when the corresponding watchers are healthy; use `bun run services:status` and the watcher diagnostics instead.
+- Use `bun run services:status` as the first validation step after an edit. It reports a compact summary for the development server, typecheck watcher, test watcher, and lint watcher, and waits for a pending status to settle.
+- Use the registered typecheck, test, and lint watchers for routine validation; do not run `bun run typecheck`, `bun run test`, or `bun run lint` as one-shot substitutes when their watchers are healthy.
+- Use `bun run services:watch` only when none of the four registered services is live. It starts Vite and all three watchers. If any service is live, inspect its state file and recover only missing or unhealthy services; start an individual watcher with `bun run typecheck:watch`, `bun run test:watch`, or `bun run lint:watch`, and start Vite with `bun run dev` only when no development server is live.
+- For an explicitly requested full service reset, inspect the registered service states, stop the existing services, then start `bun run services:watch`.
+- A healthy status result means all four services are available and `ready`.
 - If a service is missing, stale, degraded, or in `error`, inspect its `stateFile` and recover the service. If recovery is blocked, report that validation is blocked rather than silently switching to one-shot checks. Do not treat Vite's on-demand compilation result as project-wide validation.
 - Run the full production build once as final validation only when the change affects server code or the production build path. Otherwise, healthy incremental services are sufficient.
 - Do not weaken strictness or introduce broad abstractions to bypass local problems.
@@ -68,11 +67,11 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 ## Services
 
 - Treat `.agent/<service>/service.json` as authoritative before starting, stopping, restarting, or validating a registered service.
-- `ready` means available with no diagnostics; `degraded` means available with diagnostics; `error` means the service failed. A fresh heartbeat confirms the recorded service is live.
+- `ready` means available with no blocking diagnostics; lint warnings are logged but do not degrade status. `degraded` means available with blocking diagnostics; `error` means the service failed. A fresh heartbeat confirms the recorded service is live.
 
 ### Development Server
 
 - Never run more than one development server. Default to the user-managed service; start an agent-managed service with `AGENT_DEV_SERVER=1` only when no recorded service is live.
-- Use `bun run services:watch` to start the development server, typecheck watcher, and test watcher together when no development server is already live.
+- Use `bun run services:watch` to start the development server and all three watchers together only when no registered service is live.
 - Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state; run `bun run dev:restart` to request a loopback restart from the active Vite process. Restart activity is logged in `.agent/dev-server-control/history.jsonl`.
 - Stale clients are removed automatically. Do not run builds or start another server while the recorded service is `ready` or `degraded`.
