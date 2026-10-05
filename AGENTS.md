@@ -56,8 +56,12 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 ## Runtime Validation
 
 - Use `bun run services:status` as the first validation step after an edit. It reports a compact summary for the development server, typecheck watcher, and test watcher, and waits for a pending status to settle.
-- Start `bun run typecheck:watch` and `bun run test:watch` as persistent services. A healthy status result means each watcher has completed successfully.
-- If a service is missing, stale, degraded, or in `error`, inspect its `stateFile` and recover or run the smallest relevant one-shot validation. Do not treat Vite's on-demand compilation result as project-wide validation.
+- Use the registered typecheck and test watchers for routine validation; do not run `bun run typecheck` or `bun run test` as one-shot substitutes.
+- If the full service set is not running and no development server is live, use `bun run services:watch` to start all three services. If a development server is live but a watcher is missing or unhealthy, inspect its state file and start or recover only that watcher with `bun run typecheck:watch` or `bun run test:watch`.
+- `bun run services:watch` always starts a new Vite process. Never run it while another development server is live. For an explicitly requested full service reset, inspect the registered service state, stop the recorded server, then start `bun run services:watch`.
+- A healthy status result means each watcher has completed successfully.
+- Do not run `bun run typecheck` or `bun run test` manually when the corresponding watchers are healthy; use `bun run services:status` and the watcher diagnostics instead.
+- If a service is missing, stale, degraded, or in `error`, inspect its `stateFile` and recover the service. If recovery is blocked, report that validation is blocked rather than silently switching to one-shot checks. Do not treat Vite's on-demand compilation result as project-wide validation.
 - Run the full production build once as final validation only when the change affects server code or the production build path. Otherwise, healthy incremental services are sufficient.
 - Do not weaken strictness or introduce broad abstractions to bypass local problems.
 
