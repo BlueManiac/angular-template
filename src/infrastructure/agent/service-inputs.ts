@@ -6,6 +6,10 @@ import { resolve } from 'node:path';
 const configurationFiles = ['package.json', 'eslint.config.mjs', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.spec.json', 'vite.config.ts', 'vitest.config.ts', 'vitest.browser.config.ts', 'drizzle.config.ts'];
 
 export function serviceInputRevision(serviceName: string, root = process.cwd()): string {
+  return serviceInputSnapshot(serviceName, root).revision;
+}
+
+export function serviceInputSnapshot(serviceName: string, root = process.cwd()) {
   const files: string[] = [];
   function collect(directory: string): void {
     if (!existsSync(resolve(root, directory))) {
@@ -29,18 +33,20 @@ export function serviceInputRevision(serviceName: string, root = process.cwd()):
       : configurationFiles;
   files.push(...configs);
   const hash = createHash('sha256');
+  const inputs = new Map<string, string>();
   for (const file of files.sort()) {
     try {
       const stat = statSync(resolve(root, file), { bigint: true });
-      hash.update(`${file}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}\n`);
+      inputs.set(file, `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`);
     } catch (error: unknown) {
       if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') {
         throw error;
       }
-      hash.update(`${file}:missing\n`);
+      inputs.set(file, 'missing');
     }
+    hash.update(`${file}:${inputs.get(file)}\n`);
   }
-  return hash.digest('hex');
+  return { revision: hash.digest('hex'), files: inputs };
 }
 
 export async function requestServiceCheck(serviceName: string, revision: string): Promise<void> {

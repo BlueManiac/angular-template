@@ -1,14 +1,16 @@
 import { resolve } from 'node:path';
 import ts from 'typescript';
 import type { Reporter } from 'vitest/reporters';
-import { serviceInputRevision, watchServiceChecks } from '../service-inputs';
+import type { ModuleNode } from 'vite';
+import { serviceInputRevision, serviceInputSnapshot, watchServiceChecks } from '../service-inputs';
 import { persistServiceState, type ServiceState } from '../service-state';
 
 type TestRunEnd = NonNullable<Reporter['onTestRunEnd']>;
 type TestRunEndReason = Parameters<TestRunEnd>[2];
 type TestModule = Parameters<TestRunEnd>[0][number];
 type TestSpecification = Parameters<NonNullable<Reporter['onTestRunStart']>>[0][number];
-type TestCycle = { generation: number; revision: string; fullRun: boolean };
+type InputSnapshot = ReturnType<typeof serviceInputSnapshot>;
+type TestCycle = { generation: number; inputs: InputSnapshot; certifiesRevision: boolean; specifications?: Set<string> };
 
 type TestDiagnostic = {
   kind: 'collection-error' | 'run-failure' | 'test-failure' | 'unhandled-error';
@@ -35,6 +37,47 @@ const activeCycles: TestCycle[] = [];
 let closeChecks: (() => void) | undefined;
 const moduleFailures = new Map<string, { file: string; diagnostics: TestDiagnostic[] }>();
 let runDiagnostics: TestDiagnostic[] = [];
+let validatedInputs: InputSnapshot | undefined;
+let validatedSpecifications = new Set<string>();
+
+function specificationKey(specification: TestSpecification): string {
+  return `${specification.project.name}:${specification.moduleId}`;
+}
+
+function affectedSpecifications(inputs: InputSnapshot, specifications: readonly TestSpecification[]): Set<string> | undefined {
+  if (!validatedInputs || runDiagnostics.length > 0) return undefined;
+  const keys = new Set(specifications.map(specificationKey));
+  if (keys.size !== validatedSpecifications.size || [...keys].some(key => !validatedSpecifications.has(key))) return undefined;
+  if (specifications.some(specification => !specification.project.vite?.moduleGraph.getModulesByFile(specification.moduleId)?.size)) return undefined;
+  const affected = new Set<string>();
+  const projects = new Map(specifications.map(specification => [specification.project.name, specification.project]));
+  for (const file of new Set([...inputs.files.keys(), ...validatedInputs.files.keys()])) {
+    if (inputs.files.get(file) === validatedInputs.files.get(file)) continue;
+    if (!file.startsWith('src/') || file.startsWith('src/test/') || !inputs.files.has(file) || !validatedInputs.files.has(file)) return undefined;
+    const absoluteFile = resolve(file);
+    let known = false;
+    for (const [projectName, project] of projects) {
+      const setupFiles = new Set([...(project.config?.setupFiles ?? []), ...(project.config?.globalSetup ?? [])].map(path => resolve(path)));
+      const modules = project.vite?.moduleGraph.getModulesByFile(absoluteFile);
+      if (!modules?.size) continue;
+      known = true;
+      const visited = new Set<ModuleNode>();
+      let globalDependency = false;
+      const visit = (module: ModuleNode): void => {
+        if (visited.has(module)) return;
+        visited.add(module);
+        if (module.file && setupFiles.has(module.file)) globalDependency = true;
+        const key = `${projectName}:${module.file}`;
+        if (keys.has(key)) affected.add(key);
+        for (const importer of module.importers) visit(importer);
+      };
+      for (const module of modules) visit(module);
+      if (globalDependency) return undefined;
+    }
+    if (!known) return undefined;
+  }
+  return affected;
+}
 
 function persist(): void {
   const snapshot: ServiceState<TestDiagnostic> = {
@@ -78,9 +121,9 @@ function moduleDiagnostics(module: TestModule): TestDiagnostic[] {
   return [...collectionErrors, ...testFailures];
 }
 
-function startCycle(revision: string, fullRun: boolean): void {
+function startCycle(inputs: InputSnapshot, certifiesRevision: boolean, specifications?: Set<string>): void {
   latestCycle += 1;
-  activeCycles.push({ generation: latestCycle, revision, fullRun });
+  activeCycles.push({ generation: latestCycle, inputs, certifiesRevision, ...(specifications ? { specifications } : {}) });
   state.status = 'pending';
   state.diagnostics = [];
   persist();
@@ -100,11 +143,16 @@ function finishCycle(cycle: TestCycle, testModules: readonly TestModule[], reaso
       moduleFailures.delete(key);
     }
   }
-  runDiagnostics = unhandledErrors.map((error) => diagnostic('unhandled-error', error));
-  if (reason !== 'passed' && runDiagnostics.length === 0 && testModules.every((module) => moduleDiagnostics(module).length === 0)) {
-    runDiagnostics.push(diagnostic('run-failure', `Vitest run ${reason}.`));
+  const cycleDiagnostics = unhandledErrors.map((error) => diagnostic('unhandled-error', error));
+  if (reason !== 'passed' && cycleDiagnostics.length === 0 && testModules.every((module) => moduleDiagnostics(module).length === 0)) {
+    cycleDiagnostics.push(diagnostic('run-failure', `Vitest run ${reason}.`));
   }
-  if (cycle.fullRun) state.validatedRevision = cycle.revision;
+  if (cycle.certifiesRevision || cycleDiagnostics.length > 0) runDiagnostics = cycleDiagnostics;
+  if (cycle.certifiesRevision) {
+    state.validatedRevision = cycle.inputs.revision;
+    validatedInputs = cycle.inputs;
+    if (cycle.specifications) validatedSpecifications = cycle.specifications;
+  }
   refreshResult();
 }
 
@@ -135,10 +183,25 @@ class TestServiceReporter implements Reporter {
               throw new Error(`${file}: ${ts.flattenDiagnosticMessageText(config.error.messageText, '\n')}`);
             }
           }
-          for (const environment of Object.values(context.vite.environments)) {
-            environment.moduleGraph.invalidateAll();
+          const inputs = serviceInputSnapshot('test');
+          const specifications = await context.globTestSpecifications();
+          const affected = affectedSpecifications(inputs, specifications);
+          if (affected !== undefined) {
+            for (const file of inputs.files.keys()) {
+              if (inputs.files.get(file) !== validatedInputs?.files.get(file)) context.invalidateFile(resolve(file));
+            }
+            if (affected.size === 0) {
+              state.validatedRevision = inputs.revision;
+              validatedInputs = inputs;
+              refreshResult();
+              return;
+            }
+          } else {
+            for (const project of context.projects) {
+              for (const environment of Object.values(project.vite.environments)) environment.moduleGraph.invalidateAll();
+            }
           }
-          await context.rerunTestSpecifications(await context.globTestSpecifications());
+          await context.rerunTestSpecifications(affected === undefined ? specifications : specifications.filter(specification => affected.has(specificationKey(specification))));
         } catch (error: unknown) {
           runDiagnostics = [diagnostic('run-failure', error)];
           state.validatedRevision = revision;
@@ -149,13 +212,17 @@ class TestServiceReporter implements Reporter {
     persist();
   }
   async onTestRunStart(specifications: readonly TestSpecification[] = []) {
-    const revision = serviceInputRevision('test');
+    const inputs = serviceInputSnapshot('test');
     const expected = this.context ? await this.context.globTestSpecifications() : specifications;
-    const selected = new Set(specifications.map(specification => `${specification.project.name}:${specification.moduleId}`));
+    const selected = new Set(specifications.map(specificationKey));
     const fullRun = selected.size === expected.length
-      && expected.every(specification => selected.has(`${specification.project.name}:${specification.moduleId}`))
+      && expected.every(specification => selected.has(specificationKey(specification)))
       && specifications.every(specification => !specification.testLines?.length);
-    startCycle(revision, fullRun);
+    const affected = fullRun ? undefined : affectedSpecifications(inputs, expected);
+    const certifiesRevision = fullRun || (affected !== undefined
+      && [...affected].every(key => selected.has(key))
+      && specifications.every(specification => !specification.testLines?.length));
+    startCycle(inputs, certifiesRevision, fullRun ? new Set(expected.map(specificationKey)) : undefined);
   }
   onTestRunEnd(...args: Parameters<TestRunEnd>) {
     const [testModules, unhandledErrors, reason] = args;
