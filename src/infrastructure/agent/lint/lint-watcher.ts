@@ -1,7 +1,7 @@
-import { relative } from 'node:path';
+import { relative, resolve } from 'node:path';
 import chokidar from 'chokidar';
 import { ESLint } from 'eslint';
-import { serviceInputRevision, watchServiceChecks } from '../service-inputs';
+import { serviceInputRevision, serviceInputSnapshot, watchServiceChecks } from '../service-inputs';
 import { persistServiceState, type ServiceState } from '../service-state';
 
 const heartbeatMs = 15_000;
@@ -32,6 +32,9 @@ let writes = Promise.resolve();
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 let linting = false;
 let rerunRequested = false;
+let eslint: ESLint | undefined;
+let validatedInputs: ReturnType<typeof serviceInputSnapshot> | undefined;
+let fileResults = new Map<string, Awaited<ReturnType<ESLint['lintFiles']>>[number]>();
 
 function persist(): void {
   const snapshot: ServiceState = {
@@ -65,20 +68,33 @@ async function runLint(): Promise<void> {
   }
 
   linting = true;
-  const revision = serviceInputRevision('lint');
+  const inputs = serviceInputSnapshot('lint');
+  const changed = [...new Set([...inputs.files.keys(), ...(validatedInputs?.files.keys() ?? [])])]
+    .filter(file => inputs.files.get(file) !== validatedInputs?.files.get(file));
+  const fullRun = !eslint || !validatedInputs || changed.some(file =>
+    (!file.startsWith('src/') && !file.startsWith('scripts/'))
+    || file.endsWith('.css')
+    || /(^|\/)(eslint\.config\.[^/]+|tsconfig[^/]*\.json|\.eslintignore)$/.test(file));
   state.status = 'pending';
   state.diagnostics = [];
-  console.log('Lint: checking...');
+  console.log(fullRun ? 'Lint: checking project...' : `Lint: checking ${changed.length} changed files...`);
   persist();
 
   try {
-    const eslint = new ESLint();
-    const results = await eslint.lintFiles(['.']);
+    if (fullRun || !eslint) eslint = new ESLint({ warnIgnored: false });
+    const files = changed.filter(file => inputs.files.has(file)).map(file => resolve(file));
+    const checked = fullRun ? await eslint.lintFiles(['.']) : files.length > 0 ? await eslint.lintFiles(files) : [];
+    const nextResults = fullRun ? new Map<string, (typeof checked)[number]>() : new Map(fileResults);
+    for (const file of changed) nextResults.delete(resolve(file));
+    for (const result of checked) nextResults.set(result.filePath, result);
+    fileResults = nextResults;
+    validatedInputs = inputs;
+    const results = [...fileResults.values()];
     const errors = results.reduce((total, result) => total + result.errorCount, 0);
     const errorDiagnostics = formatDiagnostics(results, 2);
     const warningDiagnostics = formatDiagnostics(results, 1);
     state.status = errors === 0 ? 'ready' : 'degraded';
-    state.validatedRevision = revision;
+    state.validatedRevision = inputs.revision;
     state.diagnostics = errorDiagnostics.slice(0, maxDiagnostics);
 
     if (errors > 0) {
@@ -94,14 +110,15 @@ async function runLint(): Promise<void> {
       console.warn(diagnostic);
     }
   } catch (error: unknown) {
+    eslint = undefined;
     state.status = 'error';
-    state.validatedRevision = revision;
+    state.validatedRevision = inputs.revision;
     state.diagnostics = [formatError(error)];
     console.error(`Lint: ${state.diagnostics[0]}`);
   } finally {
     linting = false;
     persist();
-    if (rerunRequested) {
+    if (rerunRequested || serviceInputRevision('lint') !== inputs.revision) {
       rerunRequested = false;
       scheduleLint();
     }

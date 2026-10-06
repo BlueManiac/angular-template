@@ -31,6 +31,9 @@ when a service is not ready.
 - **Tests:** local edits reuse Vitest's importer graph to run affected tests rather
   than the whole suite. A live failure/recovery probe produced three one-file runs,
   with no full-suite rerun requested by status.
+- **Lint:** ordinary edits reuse ESLint and check only changed files, retaining
+  unrelated results. Live edit and recovery probes used seven one/two-file checks
+  without a full-project rescan.
 
 Already-validated status checks measured **11-12 ms** on this template. This is
 not the duration of validation itself. Overall session speedups and token savings
@@ -56,11 +59,19 @@ test identified by Vitest's importer graph. Status requests target that same set
 known changes without test dependents need no rerun. Filtered test lines do not
 certify coverage.
 
+The lint watcher retains ESLint and per-file results after the initial project
+scan. Added and edited files are linted individually; deleted files lose their
+cached results. Unchanged failures and warnings remain visible. Configuration,
+package, TypeScript configuration, or CSS changes recreate ESLint and rescan the
+project, since they can affect other files. A failed lint invocation also forces
+a fresh full check on the next cycle.
+
 ## Current Limits
 
 - Full test validation remains the fallback for configuration or setup changes,
   added/removed files, changed test inventory, unknown/incomplete graph information,
   and unresolved run-level errors. A full run establishes the initial baseline.
-- Lint scans the project and recreates ESLint each cycle to reload configuration.
+- Initial lint validation and shared configuration/CSS changes still require a
+  full-project scan; ordinary watched-file edits do not.
 - Four persistent processes consume memory and CPU. The benefit depends on how
   often validation would otherwise block development.
