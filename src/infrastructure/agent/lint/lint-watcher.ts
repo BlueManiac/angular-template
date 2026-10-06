@@ -1,6 +1,7 @@
 import { relative } from 'node:path';
 import chokidar from 'chokidar';
 import { ESLint } from 'eslint';
+import { serviceInputRevision, watchServiceChecks } from '../service-inputs';
 import { persistServiceState, type ServiceState } from '../service-state';
 
 const heartbeatMs = 15_000;
@@ -8,6 +9,7 @@ const debounceMs = 150;
 const maxDiagnostics = 10;
 const watchedPaths = [
   'src',
+  'scripts',
   'eslint.config.mjs',
   'package.json',
   'tsconfig.json',
@@ -26,7 +28,6 @@ const state: ServiceState = {
   server: { pid: process.pid, heartbeatAt: now },
   diagnostics: [],
 };
-const eslint = new ESLint();
 let writes = Promise.resolve();
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 let linting = false;
@@ -64,17 +65,20 @@ async function runLint(): Promise<void> {
   }
 
   linting = true;
+  const revision = serviceInputRevision('lint');
   state.status = 'pending';
   state.diagnostics = [];
   console.log('Lint: checking...');
   persist();
 
   try {
+    const eslint = new ESLint();
     const results = await eslint.lintFiles(['.']);
     const errors = results.reduce((total, result) => total + result.errorCount, 0);
     const errorDiagnostics = formatDiagnostics(results, 2);
     const warningDiagnostics = formatDiagnostics(results, 1);
     state.status = errors === 0 ? 'ready' : 'degraded';
+    state.validatedRevision = revision;
     state.diagnostics = errorDiagnostics.slice(0, maxDiagnostics);
 
     if (errors > 0) {
@@ -91,6 +95,7 @@ async function runLint(): Promise<void> {
     }
   } catch (error: unknown) {
     state.status = 'error';
+    state.validatedRevision = revision;
     state.diagnostics = [formatError(error)];
     console.error(`Lint: ${state.diagnostics[0]}`);
   } finally {
@@ -114,6 +119,11 @@ function scheduleLint(): void {
 }
 
 const watcher = chokidar.watch(watchedPaths, { ignoreInitial: true });
+const closeChecks = await watchServiceChecks('lint', () => {
+  if (state.status !== 'pending' && state.validatedRevision !== serviceInputRevision('lint')) {
+    scheduleLint();
+  }
+});
 watcher.on('all', scheduleLint);
 watcher.on('ready', () => void runLint());
 watcher.on('error', (error: unknown) => {
@@ -129,6 +139,7 @@ const heartbeat = setInterval(() => {
 }, heartbeatMs).unref();
 
 async function stop(): Promise<void> {
+  closeChecks();
   clearInterval(heartbeat);
   if (debounceTimer) {
     clearTimeout(debounceTimer);

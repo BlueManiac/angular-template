@@ -7,6 +7,7 @@
     "dev:restart": "bun src/infrastructure/agent/dev-server/service-restart.ts dev-server-state",
     "services:watch": "./scripts/services-watch.sh",
     "services:status": "bun src/infrastructure/agent/service-status.ts dev-server-state typecheck test lint",
+    "services:stresstest": "bun scripts/services-stresstest.mjs",
     "build": "vite build",
     "lint": "eslint .",
     "lint:watch": "bun src/infrastructure/agent/lint/lint-watcher.ts",
@@ -63,5 +64,8 @@
     "vite": "7.3.6",
     "vitest": "4.0.8",
     "vitest-browser-angular": "0.5.1"
+  },
+  "patchedDependencies": {
+    "@analogjs/vite-plugin-angular@2.7.2": "src/infrastructure/agent/dev-server/angular/patches/@analogjs-vite-plugin-angular@2.7.2.patch"
   }
 }

@@ -1,6 +1,8 @@
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
-import { persistServiceState, type ServiceState } from '../service-state';
+import { serviceInputRevision, watchServiceChecks } from '../service-inputs';
+import { serviceStateFile, type ServiceState } from '../service-state';
 
 const maxDiagnostics = 10;
 const heartbeatMs = 15_000;
@@ -13,11 +15,16 @@ const state: ServiceState = {
   server: { pid: process.pid, heartbeatAt: now },
   diagnostics: [],
 };
-let writes = Promise.resolve();
 let generation = 0;
+let cycleRevision = serviceInputRevision('typecheck');
 
 function persist(): void {
-  writes = writes.catch(() => undefined).then(() => persistServiceState('typecheck', state));
+  const stateFile = serviceStateFile('typecheck');
+  const temporaryFile = `${stateFile}.${process.pid}.tmp`;
+  state.updatedAt = new Date().toISOString();
+  mkdirSync(resolve(stateFile, '..'), { recursive: true });
+  writeFileSync(temporaryFile, `${JSON.stringify(state, null, 2)}\n`);
+  renameSync(temporaryFile, stateFile);
 }
 
 function formatDiagnostic(diagnostic: ts.Diagnostic): string {
@@ -32,6 +39,7 @@ function formatDiagnostic(diagnostic: ts.Diagnostic): string {
 
 function startCycle(): void {
   generation += 1;
+  cycleRevision = serviceInputRevision('typecheck');
   state.status = 'pending';
   state.diagnostics = [];
   console.log('Typecheck: checking...');
@@ -45,6 +53,7 @@ function finishCycle(program: ts.BuilderProgram, cycleGeneration: number): void 
   }
 
   state.status = diagnostics.length === 0 ? 'ready' : 'degraded';
+  state.validatedRevision = cycleRevision;
   state.diagnostics = diagnostics.slice(0, maxDiagnostics).map(formatDiagnostic);
   if (diagnostics.length === 0) {
     console.log('Typecheck: ready');
@@ -85,10 +94,18 @@ const heartbeat = setInterval(() => {
   persist();
 }, heartbeatMs).unref();
 
-const watchProgram = ts.createWatchProgram(host);
-const stop = () => {
+let watchProgram = ts.createWatchProgram(host);
+const closeChecks = await watchServiceChecks('typecheck', () => {
+  if (state.validatedRevision !== serviceInputRevision('typecheck')) {
+    watchProgram.close();
+    watchProgram = ts.createWatchProgram(host);
+  }
+});
+const stop = (): void => {
+  closeChecks();
   clearInterval(heartbeat);
   watchProgram.close();
+  process.exit(0);
 };
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);

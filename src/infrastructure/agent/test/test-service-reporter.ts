@@ -1,9 +1,14 @@
+import { resolve } from 'node:path';
+import ts from 'typescript';
 import type { Reporter } from 'vitest/reporters';
+import { serviceInputRevision, watchServiceChecks } from '../service-inputs';
 import { persistServiceState, type ServiceState } from '../service-state';
 
 type TestRunEnd = NonNullable<Reporter['onTestRunEnd']>;
 type TestRunEndReason = Parameters<TestRunEnd>[2];
 type TestModule = Parameters<TestRunEnd>[0][number];
+type TestSpecification = Parameters<NonNullable<Reporter['onTestRunStart']>>[0][number];
+type TestCycle = { generation: number; revision: string; fullRun: boolean };
 
 type TestDiagnostic = {
   kind: 'collection-error' | 'run-failure' | 'test-failure' | 'unhandled-error';
@@ -26,7 +31,10 @@ const state: ServiceState<TestDiagnostic> = {
 };
 let writes = Promise.resolve();
 let latestCycle = 0;
-const activeCycles: number[] = [];
+const activeCycles: TestCycle[] = [];
+let closeChecks: (() => void) | undefined;
+const moduleFailures = new Map<string, { file: string; diagnostics: TestDiagnostic[] }>();
+let runDiagnostics: TestDiagnostic[] = [];
 
 function persist(): void {
   const snapshot: ServiceState<TestDiagnostic> = {
@@ -70,30 +78,39 @@ function moduleDiagnostics(module: TestModule): TestDiagnostic[] {
   return [...collectionErrors, ...testFailures];
 }
 
-function startCycle(): void {
+function startCycle(revision: string, fullRun: boolean): void {
   latestCycle += 1;
-  activeCycles.push(latestCycle);
+  activeCycles.push({ generation: latestCycle, revision, fullRun });
   state.status = 'pending';
   state.diagnostics = [];
   persist();
 }
 
-function finishCycle(cycle: number, testModules: readonly TestModule[], reason: TestRunEndReason, unhandledErrors: readonly unknown[]): void {
-  if (cycle !== latestCycle) {
+function finishCycle(cycle: TestCycle, testModules: readonly TestModule[], reason: TestRunEndReason, unhandledErrors: readonly unknown[]): void {
+  if (cycle.generation !== latestCycle) {
     return;
   }
 
-  state.status = reason === 'passed' ? 'ready' : 'degraded';
-  const diagnostics = reason === 'passed'
-    ? []
-    : [
-      ...testModules.flatMap(moduleDiagnostics),
-      ...unhandledErrors.map((error) => diagnostic('unhandled-error', error)),
-    ];
-  state.diagnostics = [
-    ...diagnostics,
-    ...(reason === 'passed' || diagnostics.length > 0 ? [] : [diagnostic('run-failure', `Vitest run ${reason}.`)]),
-  ].slice(0, maxDiagnostics);
+  for (const module of testModules) {
+    const key = `${module.project.name}:${module.moduleId}`;
+    const diagnostics = moduleDiagnostics(module);
+    if (diagnostics.length > 0) {
+      moduleFailures.set(key, { file: module.moduleId, diagnostics });
+    } else {
+      moduleFailures.delete(key);
+    }
+  }
+  runDiagnostics = unhandledErrors.map((error) => diagnostic('unhandled-error', error));
+  if (reason !== 'passed' && runDiagnostics.length === 0 && testModules.every((module) => moduleDiagnostics(module).length === 0)) {
+    runDiagnostics.push(diagnostic('run-failure', `Vitest run ${reason}.`));
+  }
+  if (cycle.fullRun) state.validatedRevision = cycle.revision;
+  refreshResult();
+}
+
+function refreshResult(): void {
+  state.diagnostics = [...moduleFailures.values()].flatMap((failure) => failure.diagnostics).concat(runDiagnostics).slice(0, maxDiagnostics);
+  state.status = moduleFailures.size === 0 && runDiagnostics.length === 0 ? 'ready' : 'degraded';
   persist();
 }
 
@@ -103,11 +120,42 @@ const heartbeat = setInterval(() => {
 }, heartbeatMs).unref();
 
 class TestServiceReporter implements Reporter {
-  onInit() {
+  private context?: Parameters<NonNullable<Reporter['onInit']>>[0];
+
+  async onInit(context: Parameters<NonNullable<Reporter['onInit']>>[0]) {
+    this.context = context;
+    closeChecks = await watchServiceChecks('test', async () => {
+      await context.waitForTestRunEnd();
+      if (state.validatedRevision !== serviceInputRevision('test')) {
+        const revision = serviceInputRevision('test');
+        try {
+          for (const file of ['tsconfig.json', 'tsconfig.app.json', 'tsconfig.spec.json']) {
+            const config = ts.readConfigFile(resolve(file), ts.sys.readFile);
+            if (config.error) {
+              throw new Error(`${file}: ${ts.flattenDiagnosticMessageText(config.error.messageText, '\n')}`);
+            }
+          }
+          for (const environment of Object.values(context.vite.environments)) {
+            environment.moduleGraph.invalidateAll();
+          }
+          await context.rerunTestSpecifications(await context.globTestSpecifications());
+        } catch (error: unknown) {
+          runDiagnostics = [diagnostic('run-failure', error)];
+          state.validatedRevision = revision;
+          refreshResult();
+        }
+      }
+    });
     persist();
   }
-  onTestRunStart() {
-    startCycle();
+  async onTestRunStart(specifications: readonly TestSpecification[] = []) {
+    const revision = serviceInputRevision('test');
+    const expected = this.context ? await this.context.globTestSpecifications() : specifications;
+    const selected = new Set(specifications.map(specification => `${specification.project.name}:${specification.moduleId}`));
+    const fullRun = selected.size === expected.length
+      && expected.every(specification => selected.has(`${specification.project.name}:${specification.moduleId}`))
+      && specifications.every(specification => !specification.testLines?.length);
+    startCycle(revision, fullRun);
   }
   onTestRunEnd(...args: Parameters<TestRunEnd>) {
     const [testModules, unhandledErrors, reason] = args;
@@ -116,9 +164,26 @@ class TestServiceReporter implements Reporter {
       return finishCycle(cycle, testModules, reason, unhandledErrors);
     }
   }
+  onTestRemoved(trigger?: string) {
+    if (!trigger) {
+      return;
+    }
+    for (const [key, failure] of moduleFailures) {
+      if (resolve(failure.file) === resolve(trigger)) {
+        moduleFailures.delete(key);
+      }
+    }
+    if (state.status !== 'pending') {
+      refreshResult();
+    }
+  }
 }
 
-process.once('SIGINT', () => clearInterval(heartbeat));
-process.once('SIGTERM', () => clearInterval(heartbeat));
+function stop(): void {
+  clearInterval(heartbeat);
+  closeChecks?.();
+}
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
 
 export default TestServiceReporter;

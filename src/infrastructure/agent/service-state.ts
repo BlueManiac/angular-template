@@ -6,6 +6,7 @@ export type ServiceStatus = 'degraded' | 'error' | 'pending' | 'ready';
 export type ServiceState<TDiagnostic = string> = {
   status: ServiceStatus;
   updatedAt: string;
+  validatedRevision?: string;
   server: {
     pid: number;
     heartbeatAt: string;

@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
+import { requestServiceCheck, serviceInputRevision } from './service-inputs';
 import type { ServiceStatus } from './service-state';
 
 type ServiceState = {
   status: ServiceStatus;
+  validatedRevision?: string;
   server: {
     pid: number;
     heartbeatAt: string;
@@ -24,7 +26,7 @@ type ServiceStatusRecord = {
   error?: string;
 };
 
-const settlePollIntervalMs = 100;
+const settlePollIntervalMs = 10;
 const heartbeatTimeoutMs = 45_000;
 const settleTimeoutMs = 30_000;
 
@@ -46,6 +48,7 @@ function parseState(value: unknown): ServiceState | undefined {
     status: value.status as ServiceStatus,
     server: { pid: server.pid, heartbeatAt: server.heartbeatAt, ...(typeof server.url === 'string' ? { url: server.url } : {}) },
     diagnostics: value.diagnostics,
+    ...(typeof value.validatedRevision === 'string' ? { validatedRevision: value.validatedRevision } : {}),
   };
 }
 
@@ -64,19 +67,33 @@ function wait(milliseconds: number): Promise<void> {
 
 async function readFinalState(stateFile: string, serviceName: string, settleTimeoutMs: number): Promise<ServiceState> {
   const deadline = Date.now() + settleTimeoutMs;
+  let requestedRevision: string | undefined;
   while (true) {
     const parsed = parseState(JSON.parse(await readFile(stateFile, 'utf8')));
     if (!parsed) {
       throw new Error(`Invalid ${serviceName} service state: ${stateFile}`);
     }
-    if (parsed.status === 'pending') {
-      if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for ${serviceName} service status to settle: ${stateFile}`);
-      }
-      await wait(settlePollIntervalMs);
-      continue;
+    const heartbeatAgeMs = Date.now() - Date.parse(parsed.server.heartbeatAt);
+    if (!isProcessLive(parsed.server.pid) || !Number.isFinite(heartbeatAgeMs) || heartbeatAgeMs < 0 || heartbeatAgeMs > heartbeatTimeoutMs) {
+      return parsed;
     }
-    return parsed;
+    if (parsed.status !== 'pending') {
+      if (!parsed.validatedRevision) {
+        throw new Error(`${serviceName} watcher must be restarted to report validated input revisions`);
+      }
+      const revision = serviceInputRevision(serviceName);
+      if (parsed.validatedRevision === revision) {
+        return parsed;
+      }
+      if (requestedRevision !== revision) {
+        await requestServiceCheck(serviceName, revision);
+        requestedRevision = revision;
+      }
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for ${serviceName} service status to settle: ${stateFile}`);
+    }
+    await wait(settlePollIntervalMs);
   }
 }
 

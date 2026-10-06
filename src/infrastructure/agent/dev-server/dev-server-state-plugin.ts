@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { createLogger, type LogErrorOptions, type Logger, type Plugin } from 'vite';
+import { serviceInputRevision } from '../service-inputs';
 
 type BrowserEvent = {
   clientId: string;
@@ -49,7 +50,8 @@ type ViteDiagnostic = {
 };
 
 type DevState = {
-  status: 'degraded' | 'error' | 'ready';
+  status: 'degraded' | 'error' | 'pending' | 'ready';
+  validatedRevision?: string;
   updatedAt: string;
   server: ServerState;
   error?: ServiceError;
@@ -78,6 +80,8 @@ type DevStateRuntime = {
   writes: Promise<void>;
   configured: boolean;
   heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  compilationPending: boolean;
+  compilationRevision?: string;
   transformTargets: Map<string, ViteDiagnostic['kind']>;
 };
 
@@ -177,10 +181,12 @@ export function agentDevServerStatePlugin(options: AgentDevServerStatePluginOpti
     writes: Promise.resolve(),
     configured: false,
     heartbeatTimer: undefined,
+    compilationPending: false,
     transformTargets: new Map(),
   };
   agentProcess.__agentDevStateRuntime = runtime;
   runtime.transformTargets ??= new Map();
+  runtime.compilationPending ??= false;
   if (runtime.heartbeatTimer) {
     clearInterval(runtime.heartbeatTimer);
   }
@@ -243,7 +249,7 @@ export function agentDevServerStatePlugin(options: AgentDevServerStatePluginOpti
 
   function refreshStatus(): void {
     if (state.status !== 'error') {
-      state.status = state.diagnostics.length > 0 ? 'degraded' : 'ready';
+      state.status = runtime.compilationPending ? 'pending' : state.diagnostics.length > 0 ? 'degraded' : 'ready';
     }
   }
 
@@ -262,6 +268,18 @@ export function agentDevServerStatePlugin(options: AgentDevServerStatePluginOpti
     setServiceError(state, error);
     persist();
   }
+
+  const setCompilationPending = (pending: boolean): void => {
+    if (pending && !runtime.compilationPending) {
+      runtime.compilationRevision = serviceInputRevision('dev-server-state');
+      state.diagnostics = state.diagnostics.filter((diagnostic) => diagnostic.source !== '@analogjs/vite-plugin-angular:watch' && diagnostic.source !== '@analogjs/vite-plugin-angular');
+    } else if (runtime.compilationPending && runtime.compilationRevision) {
+      state.validatedRevision = runtime.compilationRevision;
+    }
+    runtime.compilationPending = pending;
+    refreshStatus();
+    persist();
+  };
 
   function recordViteDiagnosticMessage(message: string, errorId: string, source?: string): void {
     const diagnosticLines = message.replace('Internal server error: ', '').split('\n').filter((line) => /:\d+:\d+: /.test(line));
@@ -431,9 +449,7 @@ export function agentDevServerStatePlugin(options: AgentDevServerStatePluginOpti
         if (address && typeof address === 'object') {
           state.server.port = address.port;
           state.server.url = `http://localhost:${address.port}`;
-          if (!state.error) {
-            state.status = state.diagnostics.length > 0 ? 'degraded' : 'ready';
-          }
+          refreshStatus();
           persist();
         }
       });
@@ -459,6 +475,7 @@ export function agentDevServerStatePlugin(options: AgentDevServerStatePluginOpti
 
   return {
     plugin,
+    setCompilationPending,
     serverDiagnostics: {
       clearServerDiagnostics,
       recordServerDiagnostic,

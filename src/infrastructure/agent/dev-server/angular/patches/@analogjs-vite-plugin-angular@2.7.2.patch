@@ -1,0 +1,152 @@
+diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-b152a5fa0719cce4 b/.bun-tag-b152a5fa0719cce4
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-bd7a58b21160dc07 b/.bun-tag-bd7a58b21160dc07
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-f0f4379ad96e70cb b/.bun-tag-f0f4379ad96e70cb
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/src/lib/angular-vite-plugin.js b/src/lib/angular-vite-plugin.js
+index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed9830728e2e7bf9 100644
+--- a/src/lib/angular-vite-plugin.js
++++ b/src/lib/angular-vite-plugin.js
+@@ -119,6 +119,25 @@ export function angular(options) {
+     let styleTransform;
+     let pendingCompilation;
+     let compilationLock = Promise.resolve();
++    let activeCompilationCount = 0;
++    let scheduledCompilationCount = 0;
++    function notifyCompilationActivity() {
++        globalThis.__agentAngularCompilationActivity?.(activeCompilationCount + scheduledCompilationCount > 0);
++    }
++    function reportCompilationError(error, ids) {
++        const message = error instanceof Error ? error.message : String(error);
++        viteServer?.config.logger.error(`[@analogjs/vite-plugin-angular]: Watch compilation failed: ${message}`, {
++            error: Object.assign(new Error(message), {
++                id: ids?.[0] ?? resolve(pluginOptions.workspaceRoot, 'tsconfig.json'),
++                plugin: '@analogjs/vite-plugin-angular:watch',
++            }),
++        });
++    }
++    function queueCompilation(config, ids) {
++        const compilation = performCompilation(config, ids);
++        void compilation.catch(() => {});
++        return compilation;
++    }
+     // Persistent Angular Compilation API instance. Kept alive across rebuilds so
+     // Angular can diff previous state and emit `templateUpdates` for HMR.
+     // Previously the compilation was recreated on every pass, which meant Angular
+@@ -236,7 +255,25 @@ export function angular(options) {
+                 // Add/unlink changes the TypeScript program shape, not just file
+                 // contents, so we need to invalidate both include discovery and the
+                 // cached tsconfig root names before recompiling.
+-                const invalidateCompilationOnFsChange = createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTsconfigCaches, () => performCompilation(resolvedConfig), pluginOptions.include.map((glob) => `${normalizePath(resolve(pluginOptions.workspaceRoot))}${glob}`));
++                const invalidateCompilationOnFsChange = createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTsconfigCaches, () => performCompilation(resolvedConfig), pluginOptions.include.map((glob) => `${normalizePath(resolve(pluginOptions.workspaceRoot))}${glob}`), 100, (pending) => {
++                    scheduledCompilationCount += pending ? 1 : -1;
++                    notifyCompilationActivity();
++                }, (error) => {
++                    const message = error instanceof Error ? error.message : String(error);
++                    server.config.logger.error(`[@analogjs/vite-plugin-angular]: Watch compilation failed: ${message}`, {
++                        error: Object.assign(new Error(message), {
++                            id: resolve(pluginOptions.workspaceRoot, 'tsconfig.json'),
++                            plugin: '@analogjs/vite-plugin-angular:watch',
++                        }),
++                    });
++                });
++                const requestCompilation = () => performCompilation(resolvedConfig, undefined, true);
++                globalThis.__agentAngularRequestCompilation = requestCompilation;
++                server.httpServer?.once('close', () => {
++                    if (globalThis.__agentAngularRequestCompilation === requestCompilation) {
++                        delete globalThis.__agentAngularRequestCompilation;
++                    }
++                });
+                 server.watcher.on('add', invalidateCompilationOnFsChange);
+                 server.watcher.on('unlink', invalidateCompilationOnFsChange);
+                 server.watcher.on('change', (file) => {
+@@ -285,7 +322,7 @@ export function angular(options) {
+             async handleHotUpdate(ctx) {
+                 if (TS_EXT_REGEX.test(ctx.file)) {
+                     let [fileId] = ctx.file.split('?');
+-                    pendingCompilation = performCompilation(resolvedConfig, [fileId]);
++                    pendingCompilation = queueCompilation(resolvedConfig, [fileId]);
+                     let result;
+                     if (pluginOptions.liveReload) {
+                         await pendingCompilation;
+@@ -363,7 +400,7 @@ export function angular(options) {
+                             }
+                         });
+                     });
+-                    pendingCompilation = performCompilation(resolvedConfig, [
++                    pendingCompilation = queueCompilation(resolvedConfig, [
+                         ...mods.map((mod) => mod.id),
+                         ...updates,
+                     ]);
+@@ -845,6 +882,8 @@ export function angular(options) {
+         }
+     }
+-    async function performCompilation(config, ids) {
++    async function performCompilation(config, ids, refreshInputs = false) {
++        activeCompilationCount++;
++        notifyCompilationActivity();
+         let resolve;
+         const previousLock = compilationLock;
+         compilationLock = new Promise((r) => {
+@@ -853,6 +892,9 @@ export function angular(options) {
+         try {
+             await previousLock;
++            if (refreshInputs) {
++                await releaseCompilation();
++            }
+             const usedExternalStyles = liveReloadExternalStyles;
+             await _doPerformCompilation(config, ids);
+             // Flip after a successful compile so the *next* pass can emit
+             // external runtime styles. The emit that just finished stays inlined.
+@@ -865,6 +907,14 @@ export function angular(options) {
+         }
++        catch (error) {
++            if (watchMode && viteServer) {
++                reportCompilationError(error, ids);
++            }
++            throw error;
++        }
+         finally {
+             resolve();
++            activeCompilationCount--;
++            notifyCompilationActivity();
+         }
+     }
+     /**
+@@ -1207,11 +1257,12 @@ const COMPONENT_RESOURCE_EXT_REGEX = /\.(html|htm|css|scss|sass|less)$/;
+ // Spec files stay included — a newly added spec must join the program's
+ // root names in Vitest watch mode.
+ const EXCLUDED_TS_EXT_REGEX = /\.d\.[cm]?ts$/;
+-export function createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTsconfigCaches, performCompilation, includeGlobs = [], debounceMs = 100) {
++export function createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTsconfigCaches, performCompilation, includeGlobs = [], debounceMs = 100, onCompilationScheduled = () => { }, onCompilationError = (error) => console.error(error)) {
+     const includeFilter = includeGlobs.length
+         ? createFilter(includeGlobs)
+         : undefined;
+     let debounceTimer;
++    let scheduledBatch = false;
+     return (file) => {
+         const affectsProgram = (TS_EXT_REGEX.test(file) && !EXCLUDED_TS_EXT_REGEX.test(file)) ||
+             COMPONENT_RESOURCE_EXT_REGEX.test(file) ||
+@@ -1227,9 +1278,17 @@ export function createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTs
+         if (debounceTimer) {
+             clearTimeout(debounceTimer);
+         }
++        if (!scheduledBatch) {
++            scheduledBatch = true;
++            onCompilationScheduled(true);
++        }
+         debounceTimer = setTimeout(() => {
+             debounceTimer = undefined;
+-            void performCompilation();
++            scheduledBatch = false;
++            void Promise.resolve()
++                .then(performCompilation)
++                .catch(onCompilationError)
++                .finally(() => onCompilationScheduled(false));
+         }, debounceMs);
+     };
+ }
