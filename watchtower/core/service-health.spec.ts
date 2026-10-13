@@ -20,8 +20,8 @@ async function state(status: string, pid = process.pid, revision = snapshotInput
   await rename(temporary, file);
 }
 
-function inspect(json = true) {
-  const child = spawn('bun', [script, 'status', 'probe', ...(json ? ['--json'] : [])], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
+function inspect(json = true, service = 'probe') {
+  const child = spawn('bun', [script, 'status', service, ...(json ? ['--json'] : [])], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (data: Buffer) => { output += data.toString(); });
   const completed = new Promise<{ code: number | null; output: string }>((resolvePromise, reject) => {
@@ -38,6 +38,16 @@ function inspect(json = true) {
   return { child, completed };
 }
 
+async function browserState(overrides: Record<string, unknown> = {}): Promise<void> {
+  await mkdir(resolve(directory, '.watchtower/vite-client'), { recursive: true });
+  await writeFile(resolve(directory, '.watchtower/vite-client/state.json'), JSON.stringify({
+    generation: 'current',
+    server: { pid: process.pid, heartbeatAt: new Date().toISOString() },
+    clients: { page: { generation: 'current', coverage: 'observed', route: '/weather', lastSeenAt: new Date().toISOString(), issues: [] } },
+    ...overrides,
+  }));
+}
+
 describe('service status settling', () => {
   beforeEach(async () => {
     await mkdir('.agent', { recursive: true });
@@ -47,7 +57,8 @@ describe('service status settling', () => {
     await writeFile(resolve(directory, 'src/probe.ts'), 'export const probe = 0;');
     await writeFile(resolve(directory, 'watchtower.config.ts'), `
   import { snapshotInputs } from '${pathToFileURL(resolve('watchtower/core/input-revisions.ts')).href}';
-  export default { plugins: [], externalServices: [{ name: 'probe', command: [], snapshot: root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root) }] };
+  import { reportBrowserObservations } from '${pathToFileURL(resolve('watchtower/plugins-vite/client/browser-status.ts')).href}';
+  export default { plugins: [], statusReporters: [reportBrowserObservations], externalServices: [{ name: 'probe', command: [], snapshot: root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root) }] };
   `);
   });
 
@@ -103,8 +114,29 @@ describe('service status settling', () => {
     await state('ready');
     const result = await inspect(false).completed;
     expect(result.code).toBe(0);
-    expect(result.output).toBe('Watchtower: 1/1 services ready\n  READY    probe\n');
+    expect(result.output).toBe('1/1 services ready\n  READY    probe\nbrowser client count unknown\n  UNKNOWN  no current page observed\n');
     expect(result.output).not.toContain('heartbeatAgeMs');
+  });
+
+  it('reports only required services when no advisory reporters are configured', async () => {
+    const configFile = resolve(directory, 'watchtower.config.ts');
+    await writeFile(configFile, (await readFile(configFile, 'utf8')).replace('statusReporters: [reportBrowserObservations], ', ''));
+    await state('ready');
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toBe('1/1 services ready\n  READY    probe\n');
+  });
+
+  it('passes generic service ownership to configured advisory reporters', async () => {
+    const configFile = resolve(directory, 'watchtower.config.ts');
+    await writeFile(configFile, (await readFile(configFile, 'utf8')).replace(
+      'statusReporters: [reportBrowserObservations]',
+      'statusReporters: [context => console.log(JSON.stringify(context))]',
+    ));
+    await state('ready');
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toContain(JSON.stringify({ root: directory, services: [{ name: 'probe', pid: process.pid }] }));
   });
 
   it('retains diagnostic details and state ownership in readable output', async () => {
@@ -114,12 +146,115 @@ describe('service status settling', () => {
     ]);
     const result = await inspect(false).completed;
     expect(result.code).toBe(1);
-    expect(result.output).toContain('Watchtower: 0/1 services ready');
+    expect(result.output).toContain('0/1 services ready');
     expect(result.output).toContain('DEGRADED probe');
     expect(result.output).toContain(`State: .watchtower/probe/service.json (PID ${process.pid})`);
     expect(result.output).toContain('probe failed');
     expect(result.output).toContain('probe.spec.ts');
     expect(result.output).toContain('Expected 2, received 1');
+  });
+
+  it('shows current browser observations separately from service readiness', async () => {
+    await state('ready');
+    await browserState();
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toContain('1/1 services ready');
+    expect(result.output).toContain('  READY    probe\n1 browser client connected\n  OK       /weather');
+  });
+
+  it('groups routes and marks invalidated pages unknown without reporting their old issues', async () => {
+    await state('ready');
+    const current = { generation: 'current', coverage: 'observed', lastSeenAt: new Date().toISOString(), issues: [] };
+    await browserState({ clients: {
+      first: { ...current, route: '/weather' },
+      second: { ...current, route: '/users' },
+      duplicate: { ...current, route: '/weather' },
+      invalidated: { ...current, coverage: 'unknown', route: '/old', issues: [{ kind: 'browser-error', message: 'Old error', count: 1 }] },
+    } });
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toContain('4 browser clients connected\n  OK       /weather\n  OK       /users\n  UNKNOWN  /old');
+    expect(result.output).not.toContain('Old error');
+  });
+
+  it.each(['UNKNOWN', 'ISSUES'])('uses %s for mixed coverage on one route', async (status) => {
+    await state('ready');
+    const current = { generation: 'current', coverage: 'observed', lastSeenAt: new Date().toISOString(), issues: [] };
+    await browserState({ clients: {
+      first: { ...current, route: '/weather', issues: status === 'ISSUES' ? [{ kind: 'browser-error', message: 'Current error', count: 1 }] : [] },
+      invalidated: { ...current, coverage: 'unknown', route: '/weather' },
+      healthy: { ...current, route: '/users' },
+    } });
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toContain('3 browser clients connected');
+    expect(result.output).toContain(`  ${status.padEnd(8)} /weather`);
+    expect(result.output).toContain('  OK       /users');
+    expect(result.output).not.toContain('  OK       /weather');
+  });
+
+  it('rejects observations owned by a different registered Vite server', async () => {
+    const configFile = resolve(directory, 'watchtower.config.ts');
+    await writeFile(configFile, (await readFile(configFile, 'utf8')).replace("name: 'probe'", "name: 'vite-server'"));
+    await state('ready');
+    await mkdir(resolve(directory, '.watchtower/vite-server'), { recursive: true });
+    await rename(resolve(directory, '.watchtower/probe/service.json'), resolve(directory, '.watchtower/vite-server/service.json'));
+    await browserState({ server: { pid: process.ppid, heartbeatAt: new Date().toISOString() } });
+    const result = await inspect(false, 'vite-server').completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toContain('browser client count unknown\n  UNKNOWN  no current page observed');
+  });
+
+  it('surfaces browser issues without failing required-service health or altering JSON output', async () => {
+    await state('ready');
+    await browserState({ clients: { page: {
+      generation: 'current', coverage: 'observed', route: '/weather', lastSeenAt: new Date().toISOString(),
+      issues: [{ kind: 'unhandled-rejection', message: 'Forecast failed\nNetwork offline', stack: 'at refresh (weather.page.ts:10)', count: 2 }],
+    } } });
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toContain('1/1 services ready');
+    expect(result.output).toContain('1 browser client connected\n  ISSUES   /weather');
+    expect(result.output).toContain('    unhandled-rejection (2 occurrences)');
+    expect(result.output).toContain('    Forecast failed\n    Network offline');
+    expect(result.output).toContain('at refresh (weather.page.ts:10)');
+    const jsonResult = await inspect().completed;
+    expect(jsonResult.code).toBe(0);
+    expect(JSON.parse(jsonResult.output)).toMatchObject({ service: 'probe', status: 'ready' });
+    expect(jsonResult.output).not.toContain('browser');
+  });
+
+  it.each(['stale-server', 'dead-server', 'stale-client', 'old-generation', 'invalidated', 'malformed'])('reports unknown for %s browser observations', async (reason) => {
+    await state('ready');
+    const old = new Date(Date.now() - 60_000).toISOString();
+    if (reason === 'stale-server' || reason === 'dead-server') {
+      await browserState({ server: { pid: reason === 'dead-server' ? 2_147_483_647 : process.pid, heartbeatAt: reason === 'stale-server' ? old : new Date().toISOString() } });
+    } else {
+      await browserState({ clients: { page: {
+        generation: reason === 'old-generation' ? 'previous' : 'current',
+        coverage: reason === 'invalidated' ? 'unknown' : 'observed', route: '/weather',
+        lastSeenAt: reason === 'stale-client' ? old : new Date().toISOString(),
+        issues: reason === 'malformed' ? [{ message: 'invalid' }] : [],
+      } } });
+    }
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toContain('  UNKNOWN');
+    expect(result.output).not.toContain('  OK');
+    if (reason === 'stale-server' || reason === 'dead-server') {
+      expect(result.output).toContain('browser client count unknown');
+    } else {
+      expect(result.output).toContain(reason === 'stale-client' ? '0 browser clients connected' : '1 browser client connected');
+    }
+  });
+
+  it('reports zero connected clients when a live publisher has no pages', async () => {
+    await state('ready');
+    await browserState({ clients: {} });
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toContain('0 browser clients connected\n  UNKNOWN  no current page observed');
   });
 });
 

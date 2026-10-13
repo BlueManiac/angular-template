@@ -2,6 +2,7 @@ import { defineConfig } from './watchtower';
 import { eslintPlugin } from './watchtower/plugins/eslint';
 import { stylelintPlugin } from './watchtower/plugins/stylelint';
 import { typecheckPlugin } from './watchtower/plugins/typecheck';
+import { reportBrowserObservations } from './watchtower/plugins-vite/client/browser-status';
 import { viteInputSnapshot } from './vite.config';
 import { testInputSnapshot } from './vitest.config';
 
@@ -18,6 +19,7 @@ const toolingFiles = [
 ];
 
 export default defineConfig({
+  statusReporters: [reportBrowserObservations],
   plugins: [
     typecheckPlugin({
       tsconfig: [

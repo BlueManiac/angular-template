@@ -23,6 +23,15 @@ of `watchtowerServerPlugin`. It injects and transpiles a browser observer withou
 adding tooling files to the application compiler. The root Vite config enables it
 for development only; production has no observer injection.
 
+The adapter's [browser-status.ts](plugins-vite/client/browser-status.ts) exports
+`reportBrowserObservations`. Register it in `watchtower.config.ts` with
+`statusReporters: [reportBrowserObservations]` to include browser output in readable
+`ensure` and `status` results. The root config does this independently of Vite's
+observer injection. Core invokes configured reporters with the project root and
+generic service names/PIDs; it has no browser-state path, schema, or plugin imports.
+With no reporters configured, output includes only required services. Reporters
+are not called for `--json` output and do not contribute to service readiness.
+
 Reports are advisory and live separately in `.watchtower/vite-client/state.json`:
 
 - `unknown`: no current, observed page context is available.
@@ -45,8 +54,13 @@ Check the state PID and heartbeat before trusting saved observations. No browser
 means `unknown`, not healthy. Page sampling is not framework readiness, whole-app
 coverage, or certification of an application revision. This file never affects
 `vite-server` or becomes a sixth required service: `watchtower` still requires
-only the existing five services. Inspect the optional state explicitly when the
-task depends on browser behavior.
+only the existing five services. Readable `ensure` and `status` output includes
+the current observed routes and captured issue details separately from service health.
+Missing, malformed, expired, invalidated, or dead-server observations report `unknown`;
+when the Vite service is included, the browser publisher must match its PID.
+Browser observations do not affect the required-service count or command exit code.
+Inspect the optional state explicitly for additional context when the task depends
+on browser behavior.
 
 ## Layout
 
@@ -91,7 +105,27 @@ bun run watchtower:stresstest  # Opt-in watcher correctness and recovery tests
 Status defaults to a compact ready-count summary and one line per service, with
 the development URL included. Unhealthy services also print their state path,
 PID, errors and diagnostics. Pass `--json` to `ensure` or `status` for the original
-JSON Lines records, including heartbeat and revision-check details.
+JSON Lines records, including heartbeat and revision-check details. JSON output
+remains service-only; advisory browser observations appear only in readable output:
+
+```text
+5/5 services ready
+  ...
+2 browser clients connected
+  OK       /weather
+  UNKNOWN  /users
+```
+
+The `Browser` section counts fresh registered visible page sessions, including
+clients whose observation coverage is invalidated; it does not count every Vite
+WebSocket connection. Expired clients are excluded. A missing, invalid, stale,
+or mismatched publisher reports `browser client count unknown`, not zero.
+Routes are grouped across clients: `OK` means all clients for that route have
+current observations without captured issues; `UNKNOWN` means coverage is
+incomplete or invalidated; `ISSUES` means a current observation captured errors.
+`ISSUES` takes precedence and prints issue kinds, messages, repetition counts,
+and available stacks. These advisory labels do not affect service health or
+claim that application behavior or layout has been tested.
 
 The Angular dependency patch normalizes relative and slash-prefixed include globs
 for discovery and add/remove events. Vitest transforms refresh missing compiler

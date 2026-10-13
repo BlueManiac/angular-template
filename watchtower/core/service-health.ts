@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 import { requestServiceCheck } from './input-revisions';
 import { serviceStateFile, type ServiceStatus } from './service-storage';
+import type { StatusReporter } from './types';
 
 type ServiceState = {
   status: ServiceStatus;
@@ -130,7 +131,7 @@ async function inspectService(serviceName: string, revisionForService: () => str
   }
 }
 
-export async function reportServices(serviceNames: string[], revisions: ReadonlyMap<string, () => string>, json = false): Promise<void> {
+export async function reportServices(serviceNames: string[], revisions: ReadonlyMap<string, () => string>, json = false, statusReporters: readonly StatusReporter[] = []): Promise<void> {
   if (serviceNames.length === 0 || serviceNames.some((serviceName) => !/^[a-z][a-z0-9-]*$/.test(serviceName))) {
     throw new Error('Usage: bun run watchtower -- <service-directory> [service-directory...]');
   }
@@ -141,7 +142,7 @@ export async function reportServices(serviceNames: string[], revisions: Readonly
     return inspectService(name, revision);
   }));
   if (!json) {
-    console.log(`Watchtower: ${services.filter(service => service.status === 'ready').length}/${services.length} services ready`);
+    console.log(`${services.filter(service => service.status === 'ready').length}/${services.length} services ready`);
   }
   for (const service of services) {
     if (json) {
@@ -157,6 +158,11 @@ export async function reportServices(serviceNames: string[], revisions: Readonly
         console.log(message.split('\n').map(line => `    ${line}`).join('\n'));
       }
     }
+  }
+
+  if (!json) {
+    const context = { root: process.cwd(), services: services.map(service => ({ name: service.service, ...(service.pid !== undefined ? { pid: service.pid } : {}) })) };
+    for (const report of statusReporters) await report(context);
   }
 
   if (services.some((service) => service.status !== 'ready')) {

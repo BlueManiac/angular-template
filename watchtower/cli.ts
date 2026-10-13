@@ -45,7 +45,7 @@ async function main(): Promise<void> {
       ]),
     );
 
-    await reportServices(args.length > 0 ? args : names, revisions, json);
+    await reportServices(args.length > 0 ? args : names, revisions, json, config.statusReporters);
   } else if (command === 'stop') {
     if (args.length > 0) {
       throw new Error('stop shuts down all configured services');

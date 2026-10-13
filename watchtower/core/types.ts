@@ -29,10 +29,18 @@ export type ExternalService = {
   snapshot: (root: string) => InputSnapshot;
 };
 
+export type StatusReportContext = {
+  root: string;
+  services: readonly { name: string; pid?: number }[];
+};
+
+export type StatusReporter = (context: StatusReportContext) => void | Promise<void>;
+
 export type WatchtowerConfig = {
   root?: string;
   plugins: WatchtowerPlugin[];
   externalServices?: ExternalService[];
+  statusReporters?: StatusReporter[];
   debounceMs?: number;
   heartbeatMs?: number;
   ignore?: string[];
