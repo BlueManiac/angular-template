@@ -19,6 +19,7 @@ const config = 'tsconfig.json';
 const addedFeature = 'src/features/watchtower-stress-added';
 const addedComponent = `${addedFeature}/added.page.ts`;
 const addedSpec = `${addedFeature}/added.page.spec.ts`;
+const unrequestedComponent = `${addedFeature}/unrequested.page.ts`;
 let addedFeatureCreated = false;
 const services = ['vite-server', 'typecheck', 'vitest', 'eslint', 'stylelint'];
 const originals = new Map();
@@ -153,6 +154,28 @@ async function restore() {
 }
 
 const stages = {
+  'unrequested-template-error': async () => {
+    await mkdir(resolve(addedFeature));
+    addedFeatureCreated = true;
+    const invalidComponent = `import { Component } from '@angular/core';
+@Component({ selector: 'app-stress-added', template: '<p>{{ format([20][1]) }}</p>' })
+export class AddedPage {
+  format(value: number): number { return value; }
+}
+`;
+    await change(unrequestedComponent, invalidComponent);
+    assert.equal(statusChecks.at(-1).exitCode, 1, 'unrequested template errors must fail the first status check');
+    await waitFor('unrequested template diagnostic', () => states.get('vite-server')?.status === 'degraded');
+    assert.ok(states.get('vite-server').diagnostics.some(diagnostic => diagnostic.file === unrequestedComponent && diagnostic.message.includes('number | undefined')));
+    await change(home, homeOriginal.replace('signal(0)', 'signal(0 + 0)'));
+    assert.equal(statusChecks.at(-1).exitCode, 1, 'an unrelated successful compilation must retain the template error');
+    const cached = await inspectStatus();
+    assert.equal(cached.exitCode, 1, 'repeated status checks must retain the cached template error');
+    await writeFile(resolve(unrequestedComponent), invalidComponent.replace('format([20][1])', 'format(20)'));
+    const fixed = await inspectStatus();
+    assert.equal(fixed.exitCode, 0, `corrected unrequested template must recover: ${fixed.stdout}`);
+    await waitFor('corrected unrequested template recovers', () => services.every(service => states.get(service)?.status === 'ready'));
+  },
   'add-angular-feature': async () => {
     await mkdir(resolve(addedFeature));
     addedFeatureCreated = true;
@@ -177,7 +200,7 @@ it('compiles a newly discovered Angular component', () => {
     const text = await response.text();
     assert.equal(response.status, 200, 'new Angular component must compile in Vite');
     assert.ok(response.headers.get('content-type')?.includes('javascript'), 'new module must be JavaScript, not HTML fallback');
-    assert.ok(text.includes('New component') && !/@Component\s*\(/.test(text), 'new module must contain transformed Angular output');
+    assert.ok(text.includes('New component') && !/@Component\s*\(/.test(text), `new module must contain transformed Angular output: ${text.slice(0, 1200)}`);
     assert.equal(records.find(record => record.service === 'vite-server').pid, originalPids['vite-server'], 'adding Angular files must preserve the Vite PID');
   },
   'type-error': async () => {
@@ -286,7 +309,7 @@ if (argumentsList.includes('--help')) {
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
   try {
-    await lock.writeFile(JSON.stringify({ pid: process.pid, files: [home, spec, usersSpec, config], createdFiles: [addedComponent, addedSpec] }));
+    await lock.writeFile(JSON.stringify({ pid: process.pid, files: [home, spec, usersSpec, config], createdFiles: [addedComponent, addedSpec, unrequestedComponent] }));
     const baseline = await inspectStatus();
     assert.equal(baseline.exitCode, 0, `All five services must be healthy before stress testing.\n${baseline.stdout}\n${baseline.stderr}`);
     ensureRunning();

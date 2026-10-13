@@ -27,6 +27,42 @@ function declaration(name: string): string {
 afterEach(() => vi.useRealTimers());
 
 describe('Angular compilation patch', () => {
+  it('collects errors from unrequested source files without relying on emit', () => {
+    const collect = findNode(node => ts.isFunctionDeclaration(node) && node.name?.text === 'collectProgramDiagnostics');
+    const component = { fileName: 'src/features/new/new.page.ts', isDeclarationFile: false };
+    const declarationFile = { fileName: 'node_modules/library/index.d.ts', isDeclarationFile: true };
+    const typecheckShim = { fileName: 'src/features/new/new.page.ngtypecheck.ts', isDeclarationFile: false };
+    const getDiagnosticsForSourceFile = vi.fn().mockReturnValue([
+      { category: ts.DiagnosticCategory.Error, messageText: 'Argument of type number | undefined' },
+      { category: ts.DiagnosticCategory.Warning, messageText: 'Non-blocking warning' },
+    ]);
+    const program = { getSourceFiles: () => [component, declarationFile, typecheckShim] };
+    const compiler = {};
+    const errors = runInNewContext(`${collect.getText(source).replace(/^export /, '')}; collectProgramDiagnostics(program, compiler, false);`, {
+      ts, program, compiler, getDiagnosticsForSourceFile,
+      formatDiagnosticWithLocation: (diagnostic: ts.Diagnostic) => diagnostic.messageText,
+    });
+    expect(errors).toEqual(['Argument of type number | undefined']);
+    expect(getDiagnosticsForSourceFile).toHaveBeenCalledExactlyOnceWith(component, false, program, compiler);
+  });
+
+  it.each([true, false])('reports background program diagnostics independently of module transforms (type checking disabled: %s)', disabled => {
+    const branch = findNode(node => ts.isIfStatement(node) && node.expression.getText(source) === 'watchMode && viteServer && !isTest'
+      && node.getText(source).includes('collectProgramDiagnostics'));
+    const collectProgramDiagnostics = vi.fn().mockReturnValue(['src/features/new/new.page.ts:1:1: Invalid template']);
+    const reportCompilationError = vi.fn();
+    const program = {};
+    const compiler = {};
+    runInNewContext(branch.getText(source), {
+      watchMode: true, viteServer: {}, isTest: false, ids: undefined,
+      emitBuilder: { getProgram: () => program }, angularCompiler: compiler,
+      pluginOptions: { disableTypeChecking: disabled }, collectProgramDiagnostics, reportCompilationError,
+    });
+    expect(collectProgramDiagnostics).toHaveBeenCalledExactlyOnceWith(program, compiler, disabled);
+    expect(reportCompilationError).toHaveBeenCalledOnce();
+    expect(reportCompilationError.mock.calls[0][0].message).toContain('Invalid template');
+  });
+
   it.each(['src/**/*.ts', '/src/**/*.ts'])('normalizes %s for both discovery and add/remove matching', include => {
     const globSync = vi.fn().mockReturnValue([]);
     const findIncludes = findNode(node => ts.isFunctionDeclaration(node) && node.name?.text === 'findIncludes');

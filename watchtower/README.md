@@ -99,6 +99,13 @@ output before collecting newly added files, rather than relying on a debounced
 filesystem callback. The `add-angular-feature` stress case verifies a new component
 and spec compile without restarting Vite or Vitest and removes the temporary feature.
 
+Background Angular compilations report whole-program errors before acknowledging
+their input revision, including components that have never been requested by a
+browser. JavaScript emission remains lazy. Declaration files and generated
+typecheck shims are excluded from the diagnostic scan. The
+`unrequested-template-error` stress case checks immediate detection, cached errors
+across unrelated edits, and recovery after correcting the template.
+
 Keep one development server. Reuse healthy services and recover only missing or
 unhealthy ones. For AI work, launch watchers in a launch-only subagent; the main
 agent owns status checks. Unhealthy status records include `diagnosticMessages`

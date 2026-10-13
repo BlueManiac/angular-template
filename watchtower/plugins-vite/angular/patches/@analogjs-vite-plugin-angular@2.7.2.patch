@@ -1,6 +1,9 @@
 diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-5c1f2ce0577e65cd b/.bun-tag-5c1f2ce0577e65cd
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-9943a86836ec45f b/.bun-tag-9943a86836ec45f
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-b152a5fa0719cce4 b/.bun-tag-b152a5fa0719cce4
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
@@ -11,7 +14,7 @@ diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-f0f4379ad96e70c
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/src/lib/angular-vite-plugin.js b/src/lib/angular-vite-plugin.js
-index aab3b812721b97efcd8bdec4811d9212dd7bc376..239afe231d88788763c40a2076b5d9393ad75846 100644
+index aab3b812721b97efcd8bdec4811d9212dd7bc376..e348b7f856de81e3863a340df3c83156b4cbd965 100644
 --- a/src/lib/angular-vite-plugin.js
 +++ b/src/lib/angular-vite-plugin.js
 @@ -66,6 +66,8 @@ export function angular(options) {
@@ -130,7 +133,18 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..239afe231d88788763c40a2076b5d939
              dot: true,
              absolute: true,
          });
-@@ -844,7 +882,9 @@ export function angular(options) {
+@@ -812,6 +850,10 @@ export function angular(options) {
+         // `file:line:column` from `location` into each message, which was
+         // previously discarded. #2317
+         const { errorsByFile, warningsByFile, globalErrors, globalWarnings } = groupDiagnosticsByFile(diagnostics);
++        if (watchMode && viteServer && !isTest) {
++            const errors = [...errorsByFile.values()].flat().concat(globalErrors);
++            if (errors.length) reportCompilationError(new Error(errors.join('\n')), ids);
++        }
+         // Angular encodes template updates as `encodedFilePath@ClassName` keys.
+         // `mapTemplateUpdatesToFiles` decodes them back to absolute file paths so
+         // we can attach HMR metadata to the correct `EmitFileResult` below.
+@@ -844,7 +886,9 @@ export function angular(options) {
              });
          }
      }
@@ -141,7 +155,7 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..239afe231d88788763c40a2076b5d939
          let resolve;
          const previousLock = compilationLock;
          compilationLock = new Promise((r) => {
-@@ -852,6 +892,9 @@ export function angular(options) {
+@@ -852,6 +896,9 @@ export function angular(options) {
          });
          try {
              await previousLock;
@@ -151,7 +165,7 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..239afe231d88788763c40a2076b5d939
              const usedExternalStyles = liveReloadExternalStyles;
              await _doPerformCompilation(config, ids);
              // Flip after a successful compile so the *next* pass can emit
-@@ -863,8 +906,16 @@ export function angular(options) {
+@@ -863,8 +910,16 @@ export function angular(options) {
                  liveReloadProgramHasExternalStyles = true;
              }
          }
@@ -168,7 +182,18 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..239afe231d88788763c40a2076b5d939
          }
      }
      /**
-@@ -1207,11 +1258,12 @@ const COMPONENT_RESOURCE_EXT_REGEX = /\.(html|htm|css|scss|sass|less)$/;
+@@ -1075,6 +1130,10 @@ export function angular(options) {
+             : [];
+         const transformers = mergeTransformers({ before: beforeTransformers }, jit ? {} : angularCompiler.prepareEmit().transformers);
+         const fileMetadata = getFileMetadata(emitBuilder, angularCompiler, pluginOptions.liveReload, pluginOptions.disableTypeChecking);
++        if (watchMode && viteServer && !isTest) {
++            const errors = collectProgramDiagnostics(emitBuilder.getProgram(), angularCompiler, pluginOptions.disableTypeChecking);
++            if (errors.length) reportCompilationError(new Error(errors.join('\n')), ids);
++        }
+         const writeFileCallback = (_filename, content, _a, _b, sourceFiles) => {
+             if (!sourceFiles?.length) {
+                 return;
+@@ -1207,11 +1266,12 @@ const COMPONENT_RESOURCE_EXT_REGEX = /\.(html|htm|css|scss|sass|less)$/;
  // Spec files stay included — a newly added spec must join the program's
  // root names in Vitest watch mode.
  const EXCLUDED_TS_EXT_REGEX = /\.d\.[cm]?ts$/;
@@ -182,7 +207,7 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..239afe231d88788763c40a2076b5d939
      return (file) => {
          const affectsProgram = (TS_EXT_REGEX.test(file) && !EXCLUDED_TS_EXT_REGEX.test(file)) ||
              COMPONENT_RESOURCE_EXT_REGEX.test(file) ||
-@@ -1227,9 +1279,17 @@ export function createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTs
+@@ -1227,9 +1287,17 @@ export function createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTs
          if (debounceTimer) {
              clearTimeout(debounceTimer);
          }
@@ -201,3 +226,17 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..239afe231d88788763c40a2076b5d939
          }, debounceMs);
      };
  }
+@@ -1427,6 +1495,13 @@ export function getFileMetadata(program, angularCompiler, liveReload, disableTyp
+         return { errors, warnings, hmrUpdateCode, hmrEligible };
+     };
+ }
++export function collectProgramDiagnostics(program, angularCompiler, disableTypeChecking) {
++    return program.getSourceFiles()
++        .filter(sourceFile => !sourceFile.isDeclarationFile && !/\.ngtypecheck\.[cm]?ts$/.test(sourceFile.fileName))
++        .flatMap(sourceFile => getDiagnosticsForSourceFile(sourceFile, !!disableTypeChecking, program, angularCompiler))
++        .filter(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)
++        .map(formatDiagnosticWithLocation);
++}
+ function getDiagnosticsForSourceFile(sourceFile, disableTypeChecking, program, angularCompiler) {
+     const syntacticDiagnostics = program.getSyntacticDiagnostics(sourceFile);
+     if (disableTypeChecking) {
