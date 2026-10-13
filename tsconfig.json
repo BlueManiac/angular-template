@@ -20,6 +20,6 @@
     "strictInjectionParameters": true,
     "strictInputAccessModifiers": true
   },
-  "include": ["src/**/*.ts", "vite.config.ts", "vitest.config.ts", "drizzle.config.ts"],
-  "exclude": ["src/**/*.spec.ts", "src/**/*.browser.spec.ts"]
+  "include": ["src/**/*.ts", "drizzle.config.ts"],
+  "exclude": ["src/**/*.spec.ts", "src/**/*.browser.spec.ts", "watchtower/**/*.spec.ts"]
 }

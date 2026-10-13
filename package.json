@@ -4,19 +4,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:restart": "bun src/infrastructure/agent/dev-server/service-restart.ts dev-server-state",
-    "services:watch": "./scripts/services-watch.sh",
-    "services:status": "bun src/infrastructure/agent/service-status.ts dev-server-state typecheck test eslint stylelint",
-    "services:stresstest": "bun scripts/services-stresstest.mjs",
+    "watchtower": "bun watchtower/cli.ts ensure",
+    "watchtower:watch": "bun watchtower/cli.ts up",
+    "watchtower:stop": "bun watchtower/cli.ts stop",
+    "watchtower:stresstest": "bun watchtower/tests/stresstest.mjs",
     "build": "vite build",
     "lint": "eslint . && stylelint 'src/**/*.css'",
-    "eslint:watch": "bun --watch src/infrastructure/agent/eslint/eslint-watcher.ts",
     "stylelint": "stylelint 'src/**/*.css'",
-    "stylelint:watch": "bun --watch src/infrastructure/agent/stylelint/stylelint-watcher.ts",
-    "typecheck": "tsc --noEmit",
-    "typecheck:watch": "bun --watch src/infrastructure/agent/typecheck/typecheck-watcher.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.watchtower.json",
     "test": "vitest run --project unit --project component",
-    "test:watch": "vitest --project unit --project component --watch --reporter default --reporter ./src/infrastructure/agent/test/test-service-reporter.ts",
+    "test:watch": "vitest --project unit --project component --watch",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:browser:watch": "vitest --config vitest.browser.config.ts",
     "db:generate": "drizzle-kit generate",
@@ -48,13 +45,13 @@
     "@angular/build": "22.1.7",
     "@csstools/postcss-global-data": "4.0.0",
     "@eslint/js": "10.0.1",
+    "@parcel/watcher": "2.6.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/user-event": "14.6.7",
     "@types/node": "24.13.5",
     "@vitest/browser": "4.0.8",
     "@vitest/browser-preview": "4.0.8",
     "angular-eslint": "22.5.0",
-    "chokidar": "5.0.0",
     "drizzle-kit": "0.31.10",
     "eslint": "10.11.0",
     "happy-dom": "20.14.5",
@@ -69,6 +66,6 @@
     "vitest-browser-angular": "0.5.1"
   },
   "patchedDependencies": {
-    "@analogjs/vite-plugin-angular@2.7.2": "src/infrastructure/agent/dev-server/angular/patches/@analogjs-vite-plugin-angular@2.7.2.patch"
+    "@analogjs/vite-plugin-angular@2.7.2": "watchtower/plugins-vite/angular/patches/@analogjs-vite-plugin-angular@2.7.2.patch"
   }
 }

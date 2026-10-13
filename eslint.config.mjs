@@ -5,11 +5,12 @@ import { defineConfig } from 'eslint/config';
 
 const sourceFiles = ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'];
 const typescriptFiles = ['**/*.{ts,tsx,mts,cts}'];
-const templateFiles = ['**/*.html'];
+const applicationTypescriptFiles = ['src/**/*.{ts,tsx,mts,cts}'];
+const templateFiles = ['src/**/*.html'];
 
 export default defineConfig([
   {
-    ignores: ['dist/**'],
+    ignores: ['dist/**', '.agent/**', '.watchtower/**'],
   },
   {
     ...js.configs.recommended,
@@ -21,14 +22,32 @@ export default defineConfig([
   })),
   ...angular.configs.tsRecommended.map((config) => ({
     ...config,
-    files: typescriptFiles,
+    files: applicationTypescriptFiles,
   })),
   ...angular.configs.templateRecommended.map((config) => ({
     ...config,
     files: templateFiles,
   })),
   {
-    files: typescriptFiles,
+    files: applicationTypescriptFiles,
     processor: angular.processInlineTemplates,
+  },
+  {
+    files: ['src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{
+        group: ['**/watchtower', '**/watchtower/**'],
+        message: 'Application source must not import Watchtower; integrate through tool configuration.',
+      }] }],
+    },
+  },
+  {
+    files: ['watchtower/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{
+        group: ['**/src', '**/src/**'],
+        message: 'Watchtower must not import application source.',
+      }] }],
+    },
   },
 ]);

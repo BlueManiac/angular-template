@@ -2,6 +2,7 @@ node_modules/
 .bun/
 bun.lock
 .agent/
+.watchtower/
 .env
 .env.*
 !.env.example

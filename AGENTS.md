@@ -8,6 +8,8 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 - Keep `src/app/pages/` thin: it owns URL structure and Analog wiring, not business behavior.
 - Keep feature-specific schema, queries, validation, UI and tests together.
 - Move code to `src/shared/` only after it is genuinely used independently by multiple features.
+- Keep Watchtower tooling and its adapters under `watchtower/`, outside application source. Neither `src/` nor `watchtower/` may import the other; integrate through root tool configuration.
+- Organize Watchtower runtime/protocol code in `core/`, standalone checks in `plugins/`, and Vite and Vitest integrations in `plugins-vite/` and `plugins-vitest/`. Colocate specs with their owning modules; keep standalone stress tooling in `tests/`. Keep its public library and CLI entry points at the Watchtower root.
 
 ## Angular Conventions
 
@@ -33,6 +35,7 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 ## Testing
 
 - Normal component tests use happy-dom and live beside their feature.
+- Watchtower tests use the Node-only `unit` project; application tests use the separate Angular `component` project. Typecheck app and tooling with their separate TypeScript configurations.
 - Use Browser Mode only for behavior that depends on a real browser and is not reliably covered by happy-dom, such as focus or keyboard interactions, layout-sensitive DOM behavior, navigation, browser APIs, or browser-only libraries.
 - Do not run Browser Mode for unit or component changes that happy-dom covers.
 - Broaden to the full test suite only for shared test configuration, shared infrastructure, or cross-feature changes.
@@ -62,32 +65,40 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 
 ## Runtime Validation
 
-- Use `bun run services:status` as the first validation step after an edit. It reports a compact summary for the development server, typecheck, test, ESLint, and Stylelint watchers, and waits for a pending status to settle.
+- Use `bun run watchtower` as the first validation step after an edit. It starts missing configured services in the background, reuses live ones, waits for current results, and prints diagnostics directly for unhealthy services; read `diagnosticMessages` before inspecting files.
 - Use the registered typecheck, test, ESLint, and Stylelint watchers for routine validation; do not run `bun run typecheck`, `bun run test`, `bun run lint`, or `bun run stylelint` as one-shot substitutes when their watchers are healthy.
 - Use a dedicated subagent only to launch long-running watcher processes asynchronously and return immediately with the terminal ID or launch error. The subagent must not run status checks, poll service state, or wait for readiness.
-- The main agent owns service-state inspection and all status checks, including `bun run services:status`. Continue other work after the launch subagent returns; check watcher health from the main agent when validation is needed.
-- Use `bun run services:watch` only when none of the five registered services is live. It starts Vite and all four watchers. If any service is live, inspect its state file and recover only missing or unhealthy services; start an individual watcher with `bun run typecheck:watch`, `bun run test:watch`, `bun run eslint:watch`, or `bun run stylelint:watch`, and start Vite with `bun run dev` only when no development server is live.
-- Custom typecheck, ESLint, and Stylelint watchers use Bun runtime watch mode to reload their own code and imported infrastructure. Source edits remain handled incrementally by each watcher. The launcher leaves peer services running when one exits; stopping the launcher intentionally stops its remaining children.
-- For an explicitly requested full service reset, inspect the registered service states, stop the existing services, then start `bun run services:watch`.
+- The main agent owns service-state inspection and all status checks, including `bun run watchtower`; its automatic startup is part of that command. Continue other work after a manual launch subagent returns; check watcher health from the main agent when validation is needed.
+- Configure Watchtower plugins and external commands in `watchtower.config.ts`. Vite's plugin and Vitest's reporter remain separate tool integrations.
+- Use `bun run watchtower:watch` for foreground startup. It reuses live services and starts only missing services, sharing the startup lock with `bun run watchtower`. If all services are live it reports reuse and exits; Ctrl+C stops only the processes it started. Normally use `bun run watchtower` to recover missing services automatically; manual subset recovery uses `bun --watch watchtower/cli.ts watch <names...>`. Never start a second live service.
+- Watchtower shares one native source subscription and scheduling lifecycle. Bun runtime watch mode reloads its config and imported infrastructure; ordinary source edits use incremental plugin checks. Services with the same PID share a process: restart that PID once, not each service, and leave Vite/Vitest running. The launcher leaves external peers running when a child exits; stopping it intentionally shuts down remaining children.
+- Use `bun run watchtower:stop` to stop all configured services and their registered launchers, whether started in the foreground or background. It serializes against startup, stops shared PIDs once, and escalates after a bounded graceful shutdown. It retains diagnostic state and logs.
+- For an explicitly requested full service reset, inspect the registered service states, run `bun run watchtower:stop`, then start `bun run watchtower:watch`.
 - A healthy status result means all five services are available and `ready`.
-- If a service is missing, stale, degraded, or in `error`, inspect its `stateFile` and recover the service. If recovery is blocked, report that validation is blocked rather than silently switching to one-shot checks. Do not treat Vite's on-demand compilation result as project-wide validation.
+- If a service is degraded, fix its reported diagnostics. For missing, stale, or failed services, inspect ownership in its `stateFile` before recovery; the runner rejects duplicate live services. If recovery is blocked, report blocked validation instead of switching to one-shot checks. Do not treat Vite's on-demand compilation result as project-wide validation.
 - Run the full production build once as final validation only when the change affects server code or the production build path. Otherwise, healthy incremental services are sufficient.
 - Do not weaken strictness or introduce broad abstractions to bypass local problems.
 
 ## Watcher Stress Tests
 
-- Run `bun run services:stresstest` for all twelve live-watcher regression scenarios, or pass case names to run a subset. Use `--help` to list cases.
+- Run `bun run watchtower:stresstest` for all twelve live-watcher regression scenarios, or pass case names to run a subset. Use `--help` to list cases.
 - This opt-in suite requires all five services to be healthy and temporarily modifies the home feature, its tests, the users tests and `tsconfig.json`. Do not edit these files during a run.
 - Backups, reports and the exclusive run lock live in `.agent/watcher-stress/`. SIGINT and SIGTERM request cleanup; allow restoration to finish. After a force kill, restore affected files from the backups before removing `run.lock`.
 
 ## Services
 
-- Treat `.agent/<service>/service.json` as authoritative before starting, stopping, restarting, or validating a registered service.
+- Treat `.watchtower/<service>/service.json` as authoritative before starting, stopping, restarting, or validating a registered service. Runtime state, check requests, launcher logs and locks live in `.watchtower/`; temporary agent artifacts stay in `.agent/`.
 - `ready` means available with no blocking diagnostics; lint warnings are logged but do not degrade status. `degraded` means available with blocking diagnostics; `error` means the service failed. A fresh heartbeat confirms the recorded service is live.
 
 ### Development Server
 
 - Never run more than one development server. Default to the user-managed service; start an agent-managed service with `AGENT_DEV_SERVER=1` only when no recorded service is live.
-- Use `bun run services:watch` to start the development server and all four watchers together only when no registered service is live.
-- Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state; run `bun run dev:restart` to request a loopback restart from the active Vite process. Restart activity is logged in `.agent/dev-server-control/history.jsonl`.
-- Stale clients are removed automatically. Do not run builds or start another server while the recorded service is `ready` or `degraded`.
+- Both `bun run watchtower:watch` and `bun run watchtower` reuse the registered development server. They start it only when missing, in the foreground and background respectively, and can run in either order without duplicating live services.
+- Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state. Watchtower does not expose an HTTP restart endpoint.
+- Do not run builds or start another server while the recorded service is `ready` or `degraded`.
+
+### Browser Observations
+
+- The optional `watchtowerClientPlugin` writes `.watchtower/vite-client/state.json`, separately from service health. Inspect its PID, heartbeat and per-page issues for browser-dependent tasks; it is not a sixth required service.
+- Client status is `unknown`, `observed`, or `issues`. No current browser observation is `unknown`, never healthy; observation does not certify framework readiness or an application revision.
+- Source changes, HMR and disconnects invalidate coverage. Existing pages cannot regain it through heartbeats or reconnects; a fresh document load is required. Navigation clears previous-route issues. Hidden/closed pages are removed and stale clients expire automatically.
