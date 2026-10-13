@@ -20,8 +20,8 @@ async function state(status: string, pid = process.pid, revision = snapshotInput
   await rename(temporary, file);
 }
 
-function inspect() {
-  const child = spawn('bun', [script, 'status', 'probe'], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
+function inspect(json = true) {
+  const child = spawn('bun', [script, 'status', 'probe', ...(json ? ['--json'] : [])], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (data: Buffer) => { output += data.toString(); });
   const completed = new Promise<{ code: number | null; output: string }>((resolvePromise, reject) => {
@@ -97,6 +97,29 @@ describe('service status settling', () => {
     const result = await inspect().completed;
     expect(result.code).toBe(1);
     expect(JSON.parse(result.output)).toMatchObject({ diagnostics: 1, diagnosticMessages: diagnostics });
+  });
+
+  it('prints a compact healthy summary by default', async () => {
+    await state('ready');
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output).toBe('Watchtower: 1/1 services ready\n  READY    probe\n');
+    expect(result.output).not.toContain('heartbeatAgeMs');
+  });
+
+  it('retains diagnostic details and state ownership in readable output', async () => {
+    await state('degraded', process.pid, snapshotInputs(fixtureInputs, directory).revision, [
+      'probe failed',
+      { message: 'Expected 2, received 1', file: 'probe.spec.ts', testName: 'counter' },
+    ]);
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(1);
+    expect(result.output).toContain('Watchtower: 0/1 services ready');
+    expect(result.output).toContain('DEGRADED probe');
+    expect(result.output).toContain(`State: .watchtower/probe/service.json (PID ${process.pid})`);
+    expect(result.output).toContain('probe failed');
+    expect(result.output).toContain('probe.spec.ts');
+    expect(result.output).toContain('Expected 2, received 1');
   });
 });
 

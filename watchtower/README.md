@@ -84,8 +84,20 @@ bun run watchtower             # Start missing services, then report status
 bun run watchtower:watch       # Reuse live services; start missing ones in foreground
 bun run watchtower:stop        # Stop registered services and their launchers
 bun run watchtower -- eslint stylelint
+bun run watchtower -- --json   # JSON Lines for scripts and structured diagnostics
 bun run watchtower:stresstest  # Opt-in watcher correctness and recovery tests
 ```
+
+Status defaults to a compact ready-count summary and one line per service, with
+the development URL included. Unhealthy services also print their state path,
+PID, errors and diagnostics. Pass `--json` to `ensure` or `status` for the original
+JSON Lines records, including heartbeat and revision-check details.
+
+The Angular dependency patch normalizes relative and slash-prefixed include globs
+for discovery and add/remove events. Vitest transforms refresh missing compiler
+output before collecting newly added files, rather than relying on a debounced
+filesystem callback. The `add-angular-feature` stress case verifies a new component
+and spec compile without restarting Vite or Vitest and removes the temporary feature.
 
 Keep one development server. Reuse healthy services and recover only missing or
 unhealthy ones. For AI work, launch watchers in a launch-only subagent; the main

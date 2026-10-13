@@ -130,7 +130,7 @@ async function inspectService(serviceName: string, revisionForService: () => str
   }
 }
 
-export async function reportServices(serviceNames: string[], revisions: ReadonlyMap<string, () => string>): Promise<void> {
+export async function reportServices(serviceNames: string[], revisions: ReadonlyMap<string, () => string>, json = false): Promise<void> {
   if (serviceNames.length === 0 || serviceNames.some((serviceName) => !/^[a-z][a-z0-9-]*$/.test(serviceName))) {
     throw new Error('Usage: bun run watchtower -- <service-directory> [service-directory...]');
   }
@@ -140,8 +140,23 @@ export async function reportServices(serviceNames: string[], revisions: Readonly
     if (!revision) throw new Error(`No input snapshot configured for ${name}`);
     return inspectService(name, revision);
   }));
+  if (!json) {
+    console.log(`Watchtower: ${services.filter(service => service.status === 'ready').length}/${services.length} services ready`);
+  }
   for (const service of services) {
-    console.log(JSON.stringify(service));
+    if (json) {
+      console.log(JSON.stringify(service));
+      continue;
+    }
+    console.log(`  ${service.status.toUpperCase().padEnd(8)} ${service.service}${service.url ? `  ${service.url}` : ''}`);
+    if (service.status !== 'ready') {
+      console.log(`    State: ${service.stateFile}${service.pid ? ` (PID ${service.pid})` : ''}`);
+      if (service.error) console.log(`    ${service.error}`);
+      for (const diagnostic of service.diagnosticMessages ?? []) {
+        const message = typeof diagnostic === 'string' ? diagnostic : JSON.stringify(diagnostic, null, 2);
+        console.log(message.split('\n').map(line => `    ${line}`).join('\n'));
+      }
+    }
   }
 
   if (services.some((service) => service.status !== 'ready')) {

@@ -10,6 +10,11 @@ const cliFile = fileURLToPath(import.meta.url);
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const command = args.shift() ?? 'watch';
+  const json = args.includes('--json');
+  if (json) {
+    if (command !== 'status' && command !== 'ensure') throw new Error('--json is supported by status and ensure only');
+    args.splice(args.indexOf('--json'), 1);
+  }
 
   const configuration = await import(
     pathToFileURL(resolve('watchtower.config.ts')).href
@@ -40,7 +45,7 @@ async function main(): Promise<void> {
       ]),
     );
 
-    await reportServices(args.length > 0 ? args : names, revisions);
+    await reportServices(args.length > 0 ? args : names, revisions, json);
   } else if (command === 'stop') {
     if (args.length > 0) {
       throw new Error('stop shuts down all configured services');
@@ -66,7 +71,7 @@ async function main(): Promise<void> {
 
     await launchServices(config, selected, cliFile, command === 'up');
   } else {
-    throw new Error('Usage: watchtower <ensure|up|watch|status|stop> [service...]');
+    throw new Error('Usage: watchtower <ensure|up|watch|status|stop> [service...] [--json]');
   }
 }
 

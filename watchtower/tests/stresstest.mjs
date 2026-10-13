@@ -16,6 +16,10 @@ const home = 'src/features/home/home.page.ts';
 const spec = 'src/features/home/home.page.spec.ts';
 const usersSpec = 'src/features/users/users.page.spec.ts';
 const config = 'tsconfig.json';
+const addedFeature = 'src/features/watchtower-stress-added';
+const addedComponent = `${addedFeature}/added.page.ts`;
+const addedSpec = `${addedFeature}/added.page.spec.ts`;
+let addedFeatureCreated = false;
 const services = ['vite-server', 'typecheck', 'vitest', 'eslint', 'stylelint'];
 const originals = new Map();
 const states = new Map();
@@ -49,7 +53,7 @@ function interrupt(signal) {
 }
 
 async function inspectStatus() {
-  const child = Bun.spawn(['bun', 'run', 'watchtower'], { stdout: 'pipe', stderr: 'pipe' });
+  const child = Bun.spawn(['bun', 'run', 'watchtower', '--json'], { stdout: 'pipe', stderr: 'pipe' });
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -126,6 +130,10 @@ async function change(file, content) {
 async function restore() {
   restoring = true;
   try {
+    if (addedFeatureCreated) {
+      await rm(resolve(addedFeature), { recursive: true });
+      addedFeatureCreated = false;
+    }
     for (const [file, content] of originals) {
       const current = await readFile(file).catch(() => undefined);
       if (!current || !current.equals(content)) await writeFile(file, content);
@@ -145,6 +153,33 @@ async function restore() {
 }
 
 const stages = {
+  'add-angular-feature': async () => {
+    await mkdir(resolve(addedFeature));
+    addedFeatureCreated = true;
+    await writeFile(resolve(addedComponent), `import { Component, signal } from '@angular/core';
+@Component({ selector: 'app-stress-added', template: '<p>{{ message() }}</p>' })
+export class AddedPage { readonly message = signal('New component'); }
+`);
+    await writeFile(resolve(addedSpec), `import { TestBed } from '@angular/core/testing';
+import { expect, it } from 'vitest';
+import { AddedPage } from './added.page';
+it('compiles a newly discovered Angular component', () => {
+  const fixture = TestBed.createComponent(AddedPage);
+  fixture.detectChanges();
+  expect((fixture.nativeElement as HTMLElement).textContent).toContain('New component');
+});
+`);
+    const status = await inspectStatus();
+    assert.equal(status.exitCode, 0, `new Angular component and spec must validate without restarting: ${status.stdout}`);
+    const records = status.stdout.trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(records.find(record => record.service === 'vitest').pid, originalPids.vitest, 'adding Angular files must preserve the Vitest PID');
+    const response = await fetch(`${baseUrl}/${addedComponent}?stress=${Date.now()}`, { signal: AbortSignal.timeout(20000) });
+    const text = await response.text();
+    assert.equal(response.status, 200, 'new Angular component must compile in Vite');
+    assert.ok(response.headers.get('content-type')?.includes('javascript'), 'new module must be JavaScript, not HTML fallback');
+    assert.ok(text.includes('New component') && !/@Component\s*\(/.test(text), 'new module must contain transformed Angular output');
+    assert.equal(records.find(record => record.service === 'vite-server').pid, originalPids['vite-server'], 'adding Angular files must preserve the Vite PID');
+  },
   'type-error': async () => {
     await change(home, homeOriginal.replace('signal(0)', 'signal<string>(0)'));
     await waitFor('typecheck detects type error', () => states.get('typecheck')?.status === 'degraded');
@@ -251,7 +286,7 @@ if (argumentsList.includes('--help')) {
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
   try {
-    await lock.writeFile(JSON.stringify({ pid: process.pid, files: [home, spec, usersSpec, config] }));
+    await lock.writeFile(JSON.stringify({ pid: process.pid, files: [home, spec, usersSpec, config], createdFiles: [addedComponent, addedSpec] }));
     const baseline = await inspectStatus();
     assert.equal(baseline.exitCode, 0, `All five services must be healthy before stress testing.\n${baseline.stdout}\n${baseline.stderr}`);
     ensureRunning();

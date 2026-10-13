@@ -178,7 +178,7 @@ export default { debounceMs: 10, plugins: [typecheckPlugin({ tsconfig: 'tsconfig
     expect((await settled('probe', 'degraded')).diagnostics).toEqual(['probe failed']);
     await settled('typecheck', 'degraded');
     const execute = promisify(execFile);
-    const status = await execute('bun', [cli, 'status', 'probe'], { cwd: directory }).catch((error: unknown) => {
+    const status = await execute('bun', [cli, 'status', 'probe', '--json'], { cwd: directory }).catch((error: unknown) => {
       if (error && typeof error === 'object' && 'stdout' in error && typeof error.stdout === 'string') return { stdout: error.stdout };
       throw error;
     });
@@ -274,7 +274,7 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
   try {
     const [probe, service] = await Promise.all([settled('probe'), settled('external')]);
     const execute = promisify(execFile);
-    const reused = await execute('bun', [cli, 'ensure'], { cwd: directory });
+    const reused = await execute('bun', [cli, 'ensure', '--json'], { cwd: directory });
     expect(reused.stdout.trim().split('\n').map(line => JSON.parse(line) as { pid: number }).map(state => state.pid)).toEqual([probe.server.pid, service.server.pid]);
     await expect(execute('bun', [cli, 'watch'], { cwd: directory })).rejects.toMatchObject({ stderr: expect.stringContaining('already has a live service') });
     expect((await execute('bun', [cli, 'up'], { cwd: directory })).stdout).toContain('Watchtower: reusing probe, external');
@@ -293,7 +293,7 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
     try {
       const replacement = await settled('external');
       expect(replacement.server.pid).not.toBe(service.server.pid);
-      const recovered = await execute('bun', [cli, 'ensure'], { cwd: directory });
+      const recovered = await execute('bun', [cli, 'ensure', '--json'], { cwd: directory });
       const states = recovered.stdout.trim().split('\n').map(line => JSON.parse(line) as { service: string; pid: number; status: string });
       expect(states.find(state => state.service === 'probe')).toMatchObject({ pid: probe.server.pid, status: 'ready' });
       expect(states.find(state => state.service === 'external')).toMatchObject({ pid: replacement.server.pid, status: 'ready' });
@@ -348,13 +348,13 @@ return { diagnostics: [] };
   }
   try {
     await writeFile(resolve(directory, '.watchtower/start.lock'), JSON.stringify({ pid: 2_147_483_647 }));
-    const first = await execute('bun', [cli, 'ensure'], { cwd: directory });
+    const first = await execute('bun', [cli, 'ensure', '--json'], { cwd: directory });
     const state = JSON.parse(first.stdout) as { pid: number; status: string };
     pid = state.pid;
     expect(state.status).toBe('ready');
     expect((await execute('bun', [cli, 'up'], { cwd: directory })).stdout).toContain('Watchtower: reusing probe');
     expect(() => process.kill(state.pid, 0)).not.toThrow();
-    const reused = await Promise.all([execute('bun', [cli, 'ensure'], { cwd: directory }), execute('bun', [cli, 'ensure'], { cwd: directory })]);
+    const reused = await Promise.all([execute('bun', [cli, 'ensure', '--json'], { cwd: directory }), execute('bun', [cli, 'ensure', '--json'], { cwd: directory })]);
     expect(reused.map(result => (JSON.parse(result.stdout) as { pid: number }).pid)).toEqual([pid, pid]);
     expect((await readFile(resolve(directory, 'starts.log'), 'utf8')).trim().split('\n')).toEqual([String(pid)]);
     await execute('bun', [cli, 'stop'], { cwd: directory });
@@ -368,7 +368,7 @@ return { diagnostics: [] };
       foreground.once('exit', resolveExit);
     });
     try {
-      const concurrent = await Promise.all([execute('bun', [cli, 'ensure'], { cwd: directory }), execute('bun', [cli, 'ensure'], { cwd: directory })]);
+      const concurrent = await Promise.all([execute('bun', [cli, 'ensure', '--json'], { cwd: directory }), execute('bun', [cli, 'ensure', '--json'], { cwd: directory })]);
       const owners = concurrent.map(result => (JSON.parse(result.stdout) as { pid: number }).pid);
       pid = owners[0];
       expect(owners[1]).toBe(pid);

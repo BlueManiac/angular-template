@@ -1,3 +1,6 @@
+diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-5c1f2ce0577e65cd b/.bun-tag-5c1f2ce0577e65cd
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-b152a5fa0719cce4 b/.bun-tag-b152a5fa0719cce4
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
@@ -8,10 +11,19 @@ diff --git a/node_modules/@analogjs/vite-plugin-angular/.bun-tag-f0f4379ad96e70c
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/src/lib/angular-vite-plugin.js b/src/lib/angular-vite-plugin.js
-index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed9830728e2e7bf9 100644
+index aab3b812721b97efcd8bdec4811d9212dd7bc376..239afe231d88788763c40a2076b5d9393ad75846 100644
 --- a/src/lib/angular-vite-plugin.js
 +++ b/src/lib/angular-vite-plugin.js
-@@ -119,6 +119,25 @@ export function angular(options) {
+@@ -66,6 +66,8 @@ export function angular(options) {
+         fastCompileMode: options?.fastCompileMode ?? 'full',
+     };
+     let resolvedConfig;
++    const includeGlobs = pluginOptions.include.map((glob) => normalizePath(resolve(pluginOptions.workspaceRoot, glob.replace(/^[/\\]+/, ''))));
++    const includeFilter = includeGlobs.length ? createFilter(includeGlobs) : () => false;
+     let tsConfigResolutionContext = null;
+     const ts = require('typescript');
+     let builder;
+@@ -119,6 +121,25 @@ export function angular(options) {
      let styleTransform;
      let pendingCompilation;
      let compilationLock = Promise.resolve();
@@ -37,12 +49,12 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed983072
      // Persistent Angular Compilation API instance. Kept alive across rebuilds so
      // Angular can diff previous state and emit `templateUpdates` for HMR.
      // Previously the compilation was recreated on every pass, which meant Angular
-@@ -236,7 +255,25 @@ export function angular(options) {
+@@ -236,7 +257,25 @@ export function angular(options) {
                  // Add/unlink changes the TypeScript program shape, not just file
                  // contents, so we need to invalidate both include discovery and the
                  // cached tsconfig root names before recompiling.
 -                const invalidateCompilationOnFsChange = createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTsconfigCaches, () => performCompilation(resolvedConfig), pluginOptions.include.map((glob) => `${normalizePath(resolve(pluginOptions.workspaceRoot))}${glob}`));
-+                const invalidateCompilationOnFsChange = createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTsconfigCaches, () => performCompilation(resolvedConfig), pluginOptions.include.map((glob) => `${normalizePath(resolve(pluginOptions.workspaceRoot))}${glob}`), 100, (pending) => {
++                const invalidateCompilationOnFsChange = createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTsconfigCaches, () => performCompilation(resolvedConfig), includeGlobs, 100, (pending) => {
 +                    scheduledCompilationCount += pending ? 1 : -1;
 +                    notifyCompilationActivity();
 +                }, (error) => {
@@ -64,7 +76,7 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed983072
                  server.watcher.on('add', invalidateCompilationOnFsChange);
                  server.watcher.on('unlink', invalidateCompilationOnFsChange);
                  server.watcher.on('change', (file) => {
-@@ -285,7 +322,7 @@ export function angular(options) {
+@@ -285,7 +324,7 @@ export function angular(options) {
              async handleHotUpdate(ctx) {
                  if (TS_EXT_REGEX.test(ctx.file)) {
                      let [fileId] = ctx.file.split('?');
@@ -73,7 +85,7 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed983072
                      let result;
                      if (pluginOptions.liveReload) {
                          await pendingCompilation;
-@@ -363,7 +400,7 @@ export function angular(options) {
+@@ -363,7 +402,7 @@ export function angular(options) {
                              }
                          });
                      });
@@ -82,7 +94,44 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed983072
                          ...mods.map((mod) => mod.id),
                          ...updates,
                      ]);
-@@ -845,6 +882,8 @@ export function angular(options) {
+@@ -507,11 +546,15 @@ export function angular(options) {
+                             pendingCompilation = performCompilation(this.environment?.config ?? resolvedConfig);
+                             initialCompilation = true;
+                         }
+-                        const tsMod = viteServer?.moduleGraph.getModuleById(id);
+-                        if (tsMod) {
+-                            const invalidated = tsMod.lastInvalidationTimestamp;
+-                            if (testWatchMode && invalidated) {
+-                                pendingCompilation = performCompilation(this.environment?.config ?? resolvedConfig, [id]);
++                        if (testWatchMode && !fileEmitter(id) && (includeFilter(id) || ANGULAR_DECORATOR_CALL_RE.test(code))) {
++                            pendingCompilation = performCompilation(this.environment?.config ?? resolvedConfig, undefined, true);
++                        } else {
++                            const tsMod = viteServer?.moduleGraph.getModuleById(id);
++                            if (tsMod) {
++                                const invalidated = tsMod.lastInvalidationTimestamp;
++                                if (testWatchMode && invalidated) {
++                                    pendingCompilation = performCompilation(this.environment?.config ?? resolvedConfig, [id]);
++                                }
+                             }
+                         }
+                     }
+@@ -665,13 +708,8 @@ export function angular(options) {
+         nxFolderPlugin(),
+     ].filter(Boolean);
+     function findIncludes() {
+-        const workspaceRoot = normalizePath(resolve(pluginOptions.workspaceRoot));
+-        // Map include patterns to absolute workspace paths
+-        const globs = [
+-            ...pluginOptions.include.map((glob) => `${workspaceRoot}${glob}`),
+-        ];
+         // Discover TypeScript files using tinyglobby
+-        return globSync(globs, {
++        return globSync(includeGlobs, {
+             dot: true,
+             absolute: true,
+         });
+@@ -844,7 +882,9 @@ export function angular(options) {
+             });
          }
      }
 -    async function performCompilation(config, ids) {
@@ -92,7 +141,8 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed983072
          let resolve;
          const previousLock = compilationLock;
          compilationLock = new Promise((r) => {
-@@ -853,6 +892,9 @@ export function angular(options) {
+@@ -852,6 +892,9 @@ export function angular(options) {
+         });
          try {
              await previousLock;
 +            if (refreshInputs) {
@@ -101,8 +151,9 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed983072
              const usedExternalStyles = liveReloadExternalStyles;
              await _doPerformCompilation(config, ids);
              // Flip after a successful compile so the *next* pass can emit
-             // external runtime styles. The emit that just finished stays inlined.
-@@ -865,6 +907,14 @@ export function angular(options) {
+@@ -863,8 +906,16 @@ export function angular(options) {
+                 liveReloadProgramHasExternalStyles = true;
+             }
          }
 +        catch (error) {
 +            if (watchMode && viteServer) {
@@ -117,7 +168,7 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed983072
          }
      }
      /**
-@@ -1207,11 +1257,12 @@ const COMPONENT_RESOURCE_EXT_REGEX = /\.(html|htm|css|scss|sass|less)$/;
+@@ -1207,11 +1258,12 @@ const COMPONENT_RESOURCE_EXT_REGEX = /\.(html|htm|css|scss|sass|less)$/;
  // Spec files stay included — a newly added spec must join the program's
  // root names in Vitest watch mode.
  const EXCLUDED_TS_EXT_REGEX = /\.d\.[cm]?ts$/;
@@ -131,7 +182,7 @@ index aab3b812721b97efcd8bdec4811d9212dd7bc376..8331e477240a72d6f16899d0ed983072
      return (file) => {
          const affectsProgram = (TS_EXT_REGEX.test(file) && !EXCLUDED_TS_EXT_REGEX.test(file)) ||
              COMPONENT_RESOURCE_EXT_REGEX.test(file) ||
-@@ -1227,9 +1278,17 @@ export function createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTs
+@@ -1227,9 +1279,17 @@ export function createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTs
          if (debounceTimer) {
              clearTimeout(debounceTimer);
          }
