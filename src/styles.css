@@ -1,6 +1,6 @@
-@import "tailwindcss";
+@import "open-props/style";
 
-@theme {
+:root {
 	--color-canvas: #102126;
 	--color-surface: #19343a;
 	--color-field: #142b31;
@@ -10,26 +10,54 @@
 	--color-accent-hover: #d96f50;
 	--color-border: #426168;
 	--color-danger: #ff9b8c;
-	--font-display: Georgia, serif;
+	--font-display: georgia, serif;
 	--font-body: ui-sans-serif, system-ui, sans-serif;
-	--font-mono: ui-monospace, SFMono-Regular, monospace;
+	--font-mono: ui-monospace, sfmono-regular, monospace;
+
+	color-scheme: dark;
 }
 
-@layer base {
-	:root {
-		color-scheme: dark;
-	}
+@custom-media --wide (width >= 640px);
 
-	body {
-		@apply m-0 bg-canvas font-body text-ink;
-	}
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
 
-	button {
-		cursor: pointer;
-	}
+body {
+	margin: 0;
+	background: var(--color-canvas);
+	color: var(--color-ink);
+	font-family: var(--font-body);
+}
 
-	button:disabled {
-		cursor: not-allowed;
-		opacity: 0.5;
-	}
+h1,
+h2,
+p {
+	margin: 0;
+}
+
+a {
+	color: inherit;
+	text-decoration: none;
+}
+
+button,
+input {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	cursor: pointer;
+}
+
+button:disabled {
+	cursor: not-allowed;
+}
+
+:focus-visible {
+	outline: var(--border-size-2) solid var(--color-accent);
+	outline-offset: var(--size-1);
 }

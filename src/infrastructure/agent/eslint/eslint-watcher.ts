@@ -44,8 +44,8 @@ function persist(): void {
   };
   writes = writes
     .catch(() => undefined)
-    .then(() => persistServiceState('lint', snapshot))
-    .catch((error: unknown) => console.error(`Lint: unable to persist service state: ${formatError(error)}`));
+    .then(() => persistServiceState('eslint', snapshot))
+    .catch((error: unknown) => console.error(`ESLint: unable to persist service state: ${formatError(error)}`));
 }
 
 function formatError(error: unknown): string {
@@ -68,16 +68,15 @@ async function runLint(): Promise<void> {
   }
 
   linting = true;
-  const inputs = serviceInputSnapshot('lint');
+  const inputs = serviceInputSnapshot('eslint');
   const changed = [...new Set([...inputs.files.keys(), ...(validatedInputs?.files.keys() ?? [])])]
     .filter(file => inputs.files.get(file) !== validatedInputs?.files.get(file));
   const fullRun = !eslint || !validatedInputs || changed.some(file =>
     (!file.startsWith('src/') && !file.startsWith('scripts/'))
-    || file.endsWith('.css')
     || /(^|\/)(eslint\.config\.[^/]+|tsconfig[^/]*\.json|\.eslintignore)$/.test(file));
   state.status = 'pending';
   state.diagnostics = [];
-  console.log(fullRun ? 'Lint: checking project...' : `Lint: checking ${changed.length} changed files...`);
+  console.log(fullRun ? 'ESLint: checking project...' : `ESLint: checking ${changed.length} changed files...`);
   persist();
 
   try {
@@ -98,13 +97,13 @@ async function runLint(): Promise<void> {
     state.diagnostics = errorDiagnostics.slice(0, maxDiagnostics);
 
     if (errors > 0) {
-      console.error(`Lint: ${errors} errors`);
+      console.error(`ESLint: ${errors} errors`);
       for (const diagnostic of state.diagnostics) {
         console.error(diagnostic);
       }
     } else {
-      const warnings = results.reduce((total, result) => total + result.warningCount, 0);
-      console.log(warnings === 0 ? 'Lint: ready' : `Lint: ready (${warnings} warnings)`);
+      const warnings = warningDiagnostics.length;
+      console.log(warnings === 0 ? 'ESLint: ready' : `ESLint: ready (${warnings} warnings)`);
     }
     for (const diagnostic of warningDiagnostics.slice(0, maxDiagnostics)) {
       console.warn(diagnostic);
@@ -114,11 +113,11 @@ async function runLint(): Promise<void> {
     state.status = 'error';
     state.validatedRevision = inputs.revision;
     state.diagnostics = [formatError(error)];
-    console.error(`Lint: ${state.diagnostics[0]}`);
+    console.error(`ESLint: ${state.diagnostics[0]}`);
   } finally {
     linting = false;
     persist();
-    if (rerunRequested || serviceInputRevision('lint') !== inputs.revision) {
+    if (rerunRequested || serviceInputRevision('eslint') !== inputs.revision) {
       rerunRequested = false;
       scheduleLint();
     }
@@ -135,18 +134,20 @@ function scheduleLint(): void {
   }, debounceMs);
 }
 
-const watcher = chokidar.watch(watchedPaths, { ignoreInitial: true });
-const closeChecks = await watchServiceChecks('lint', () => {
-  if (state.status !== 'pending' && state.validatedRevision !== serviceInputRevision('lint')) {
+const closeChecks = await watchServiceChecks('eslint', () => {
+  if (state.status !== 'pending' && state.validatedRevision !== serviceInputRevision('eslint')) {
     scheduleLint();
   }
 });
-watcher.on('all', scheduleLint);
+const watcher = chokidar.watch(watchedPaths, { ignoreInitial: true });
+watcher.on('all', () => {
+  if (state.validatedRevision !== serviceInputRevision('eslint')) scheduleLint();
+});
 watcher.on('ready', () => void runLint());
 watcher.on('error', (error: unknown) => {
   state.status = 'error';
   state.diagnostics = [formatError(error)];
-  console.error(`Lint watcher: ${state.diagnostics[0]}`);
+  console.error(`ESLint watcher: ${state.diagnostics[0]}`);
   persist();
 });
 
@@ -163,6 +164,7 @@ async function stop(): Promise<void> {
   }
   await watcher.close();
   await writes;
+  process.exit(0);
 }
 
 process.once('SIGINT', () => void stop());

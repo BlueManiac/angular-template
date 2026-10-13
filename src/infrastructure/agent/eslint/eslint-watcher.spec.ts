@@ -8,8 +8,8 @@ import { serviceInputRevision } from '../service-inputs';
 
 it('lints incrementally, preserves unrelated errors, and reloads shared configuration', async () => {
   await mkdir('.agent', { recursive: true });
-  const directory = await mkdtemp(resolve('.agent/lint-spec-'));
-  const stateDirectory = resolve(directory, '.agent/lint');
+  const directory = await mkdtemp(resolve('.agent/eslint-spec-'));
+  const stateDirectory = resolve(directory, '.agent/eslint');
   await mkdir(stateDirectory, { recursive: true });
   await mkdir(resolve(directory, 'src'));
   const configuration = (severity: string) => `import { appendFileSync } from 'node:fs';
@@ -29,16 +29,21 @@ export default [
   await writeFile(resolve(directory, 'src/probe.js'), 'debugger;\n');
   await writeFile(resolve(directory, 'src/other.js'), 'export default 1;\n');
   await writeFile(resolve(directory, 'src/styles.css'), ':root { color: red; }\n');
-  const child = spawn('bun', [resolve('src/infrastructure/agent/lint/lint-watcher.ts')], { cwd: directory, stdio: 'ignore' });
+  const child = spawn('bun', [resolve('src/infrastructure/agent/eslint/eslint-watcher.ts')], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk: Buffer) => { output += chunk.toString(); });
   const exited = new Promise<number | null>((resolveExit, reject) => {
     child.once('error', reject);
     child.once('exit', resolveExit);
   });
-  function settled(status: string, revision = serviceInputRevision('lint', directory)): Promise<{ status: string; diagnostics: string[] }> {
+  function settled(status: string, revision = serviceInputRevision('eslint', directory)): Promise<{ status: string; diagnostics: string[] }> {
+    const timeoutError = new Error(`ESLint fixture did not reach ${status}`);
     return new Promise((resolveState, reject) => {
       const timer = setTimeout(() => {
         observer.close();
-        reject(new Error(`Lint fixture did not reach ${status}`));
+        timeoutError.message += `\n${output}`;
+        reject(timeoutError);
       }, 4000);
       const check = () => {
         void readFile(resolve(stateDirectory, 'service.json'), 'utf8').then(text => {
@@ -97,10 +102,12 @@ export default [
     await writeFile(resolve(directory, 'src/probe.js'), 'export default 0;\n');
     await settled('ready');
     const fixed = await tracked();
+    const eslintRevision = serviceInputRevision('eslint', directory);
     await writeFile(resolve(directory, 'src/styles.css'), ':root { color: green; }\n');
+    expect(serviceInputRevision('eslint', directory)).toBe(eslintRevision);
     await settled('ready');
     const styles = await tracked();
-    expect(styles.files.slice(fixed.files.length).sort()).toEqual(['src/other.js', 'src/probe.js']);
+    expect(styles).toEqual(fixed);
 
     await writeFile(resolve(directory, 'eslint.config.mjs'), configuration('off'));
     await settled('ready');

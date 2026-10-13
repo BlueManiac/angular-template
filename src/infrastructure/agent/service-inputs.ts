@@ -19,14 +19,19 @@ export function serviceInputSnapshot(serviceName: string, root = process.cwd()) 
       const file = `${directory}/${entry.name}`;
       if (entry.isDirectory()) {
         collect(file);
-      } else if (entry.isFile() && (serviceName !== 'typecheck' || (file.endsWith('.ts') && !file.endsWith('.spec.ts')))) {
+      } else if (entry.isFile()
+        && (serviceName !== 'typecheck' || (file.endsWith('.ts') && !file.endsWith('.spec.ts')))
+        && (serviceName !== 'eslint' || /\.(?:[cm]?[jt]sx?|html)$/.test(file))
+        && (serviceName !== 'stylelint' || file.endsWith('.css'))) {
         files.push(file);
       }
     }
   }
   collect('src');
-  if (serviceName === 'lint') collect('scripts');
-  const configs = serviceName === 'typecheck'
+  if (serviceName === 'eslint') collect('scripts');
+  const configs = serviceName === 'stylelint'
+    ? ['package.json', 'stylelint.config.json', 'src/infrastructure/agent/stylelint/stylelint-watcher.ts', 'src/infrastructure/agent/service-inputs.ts', 'src/infrastructure/agent/service-state.ts']
+    : serviceName === 'typecheck'
     ? ['tsconfig.json', 'vite.config.ts', 'vitest.config.ts', 'drizzle.config.ts']
     : serviceName === 'dev-server-state'
       ? ['package.json', 'tsconfig.json', 'tsconfig.app.json', 'vite.config.ts']

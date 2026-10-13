@@ -6,42 +6,43 @@ import { createUser, listUsers } from './users.server';
 @Component({
   selector: 'app-users-page',
   template: `
-    <header class="mb-10">
-      <p class="font-mono text-xs font-semibold tracking-widest text-accent uppercase">Directory</p>
-      <h1 class="mt-3 font-display text-5xl font-bold leading-tight sm:text-7xl">Users</h1>
+    <header>
+      <p class="eyebrow">Directory</p>
+      <h1>Users</h1>
     </header>
 
-      <form (submit)="addUser(name.value, email.value, form, $event)" #form class="grid gap-4 rounded-xl border border-border bg-surface p-5 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <label class="font-mono text-xs font-semibold tracking-wide">
+      <form (submit)="addUser(name.value, email.value, form, $event)" #form>
+        <label>
           Name
-          <input #name name="name" required class="mt-1.5 w-full rounded-md border border-border bg-field px-3 py-2 font-sans text-base" />
+          <input #name name="name" required />
         </label>
-        <label class="font-mono text-xs font-semibold tracking-wide">
+        <label>
           Email
-          <input #email name="email" type="email" required class="mt-1.5 w-full rounded-md border border-border bg-field px-3 py-2 font-sans text-base" />
+          <input #email name="email" type="email" required />
         </label>
         <app-button type="submit" [disabled]="adding()">{{ adding() ? 'Adding...' : 'Add user' }}</app-button>
       </form>
 
       @if (error()) {
-        <p class="mt-4 text-danger" role="alert">{{ error() }}</p>
+        <p class="error" role="alert">{{ error() }}</p>
       }
 
       @if (usersResource.isLoading()) {
-        <p class="mt-8">Loading users...</p>
+        <p class="status">Loading users...</p>
       } @else if (users().length === 0) {
-        <p class="mt-8">No users yet.</p>
+        <p class="status">No users yet.</p>
       } @else {
-        <ul class="mt-8 divide-y divide-border border-y border-border">
+        <ul>
           @for (user of users(); track user.id) {
-            <li class="flex flex-col gap-1 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <li>
               <strong>{{ user.name }}</strong>
-              <span class="text-muted">{{ user.email }}</span>
+              <span>{{ user.email }}</span>
             </li>
           }
         </ul>
       }
   `,
+  styleUrl: './users.page.css',
   imports: [ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

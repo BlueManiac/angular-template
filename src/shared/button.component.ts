@@ -2,12 +2,12 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 
 @Component({
   selector: 'app-button',
-  host: { class: 'inline-block' },
   template: `
-    <button [type]="type()" [disabled]="disabled()" (click)="pressed.emit()" class="cursor-pointer rounded-md bg-accent px-4 py-2.5 font-mono text-sm font-medium text-canvas transition-colors hover:bg-accent-hover disabled:cursor-wait disabled:opacity-65">
+    <button [type]="type()" [disabled]="disabled()" (click)="pressed.emit()">
       <ng-content />
     </button>
   `,
+  styleUrl: './button.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ButtonComponent {

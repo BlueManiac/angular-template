@@ -16,7 +16,7 @@ const home = 'src/features/home/home.page.ts';
 const spec = 'src/features/home/home.page.spec.ts';
 const usersSpec = 'src/features/users/users.page.spec.ts';
 const config = 'tsconfig.json';
-const services = ['dev-server-state', 'typecheck', 'test', 'lint'];
+const services = ['dev-server-state', 'typecheck', 'test', 'eslint', 'stylelint'];
 const originals = new Map();
 const states = new Map();
 const subscribers = new Set();
@@ -158,7 +158,7 @@ const stages = {
   },
   'syntax-error': async () => {
     await change(home, homeOriginal + '\nexport const watcherStressInvalid = ;\n');
-    await waitFor('typecheck and lint detect syntax error', () => ['typecheck', 'lint'].every(service => ['degraded', 'error'].includes(states.get(service)?.status)));
+    await waitFor('typecheck and ESLint detect syntax error', () => ['typecheck', 'eslint'].every(service => ['degraded', 'error'].includes(states.get(service)?.status)));
     assert.equal((await requestHome()).httpStatus, 500);
     await waitFor('test watcher reports broken dependency', () => states.get('test')?.status === 'degraded');
   },
@@ -239,7 +239,7 @@ const stages = {
 
 const argumentsList = process.argv.slice(2);
 if (argumentsList.includes('--help')) {
-  console.log('Usage: bun run services:stresstest [case ...]\nRuns all cases by default. Requires four healthy services. Temporarily edits source and configuration; do not edit those files during a run.\nCases:\n' + Object.keys(stages).join('\n'));
+  console.log('Usage: bun run services:stresstest [case ...]\nRuns all cases by default. Requires five healthy services. Temporarily edits source and configuration; do not edit those files during a run.\nCases:\n' + Object.keys(stages).join('\n'));
 } else {
   const selected = argumentsList.length ? argumentsList : Object.keys(stages);
   for (const name of selected) assert.ok(Object.hasOwn(stages, name), `Unknown stage: ${name}`);
@@ -253,7 +253,7 @@ if (argumentsList.includes('--help')) {
   try {
     await lock.writeFile(JSON.stringify({ pid: process.pid, files: [home, spec, usersSpec, config] }));
     const baseline = await inspectStatus();
-    assert.equal(baseline.exitCode, 0, `All four services must be healthy before stress testing.\n${baseline.stdout}\n${baseline.stderr}`);
+    assert.equal(baseline.exitCode, 0, `All five services must be healthy before stress testing.\n${baseline.stdout}\n${baseline.stderr}`);
     ensureRunning();
     for (const file of [home, spec, usersSpec, config]) originals.set(file, await readFile(file));
     homeOriginal = originals.get(home).toString();

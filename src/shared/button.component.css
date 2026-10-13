@@ -1,0 +1,24 @@
+:host {
+  display: inline-block;
+}
+
+button {
+  padding: calc(var(--size-2) * 1.25) var(--size-3);
+  border: 0;
+  border-radius: var(--radius-2);
+  background: var(--color-accent);
+  color: var(--color-canvas);
+  font-family: var(--font-mono);
+  font-size: calc(var(--font-size-1) * 0.875);
+  font-weight: var(--font-weight-5);
+  transition: background-color 150ms ease;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+button:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
