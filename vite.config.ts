@@ -4,22 +4,23 @@ import nitroPlugin from '@analogjs/vite-plugin-nitro';
 import postcssGlobalData from '@csstools/postcss-global-data';
 import postcssCustomMedia from 'postcss-custom-media';
 import { defineConfig } from 'vite';
-import { angularCompilationActivityPlugin } from './watchtower/plugins-vite/angular/angular-compilation-activity-plugin.js';
-import { agentDevServerNitroDiagnostics } from './watchtower/plugins-vite/server/nitro-diagnostics.js';
-import { watchtowerServerPlugin } from './watchtower/plugins-vite/server/vite-server-plugin.js';
-import { watchtowerClientPlugin } from './watchtower/plugins-vite/client/vite-client-plugin.js';
-import { inputMatches, snapshotInputs, type InputDefinition } from './watchtower/core/input-revisions.js';
+import { angularCompilationActivityPlugin } from '@angular-template/watchtower/vite/angular';
+import { agentDevServerNitroDiagnostics } from '@angular-template/watchtower/vite/nitro';
+import { watchtowerServerPlugin } from '@angular-template/watchtower/vite/server';
+import { watchtowerClientPlugin } from '@angular-template/watchtower/vite/client';
+import { inputMatches, snapshotInputs, type InputDefinition } from '@angular-template/watchtower';
 
 export const viteInputs: InputDefinition = {
-  directories: ['src', 'public', 'watchtower/plugins-vite'],
+  directories: ['src', 'public', 'packages/watchtower/plugins-vite'],
   files: [
     'index.html',
     'package.json',
+    'packages/watchtower/package.json',
     'tsconfig.json',
     'tsconfig.app.json',
     'vite.config.ts',
-    'watchtower/core/input-revisions.ts',
-    'watchtower/core/service-storage.ts',
+    'packages/watchtower/core/input-revisions.ts',
+    'packages/watchtower/core/service-storage.ts',
   ],
   accepts: file => file.startsWith('public/') || (
     !file.endsWith('.spec.ts') && (file.startsWith('src/') || file.endsWith('.ts'))

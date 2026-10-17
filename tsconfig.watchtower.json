@@ -1,5 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["watchtower/**/*.ts", "watchtower.config.ts", "vite.config.ts", "vitest.config.ts", "vitest.browser.config.ts"],
-  "exclude": ["watchtower/**/*.spec.ts"]
+  "compilerOptions": { "allowImportingTsExtensions": true },
+  "include": ["watchtower.config.ts", "vite.config.ts", "vitest.config.ts", "vitest.browser.config.ts"],
+  "exclude": ["**/*.spec.ts"]
 }

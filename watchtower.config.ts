@@ -1,21 +1,25 @@
-import { defineConfig } from './watchtower';
-import { eslintPlugin } from './watchtower/plugins/eslint';
-import { stylelintPlugin } from './watchtower/plugins/stylelint';
-import { typecheckPlugin } from './watchtower/plugins/typecheck';
-import { reportBrowserObservations } from './watchtower/plugins-vite/client/browser-status';
+import { defineConfig } from '@angular-template/watchtower';
+import { eslintPlugin } from '@angular-template/watchtower/plugins/eslint';
+import { stylelintPlugin } from '@angular-template/watchtower/plugins/stylelint';
+import { typecheckPlugin } from '@angular-template/watchtower/plugins/typecheck';
+import { reportBrowserObservations } from '@angular-template/watchtower/vite/browser-status';
 import { viteInputSnapshot } from './vite.config';
 import { testInputSnapshot } from './vitest.config';
 
 const toolingFiles = [
   'watchtower.config.ts',
-  'watchtower/core/input-revisions.ts',
-  'watchtower/core/service-storage.ts',
-  'watchtower/index.ts',
-  'watchtower/core/types.ts',
-  'watchtower/core/runner.ts',
-  'watchtower/core/launcher.ts',
-  'watchtower/cli.ts',
-  'watchtower/core/service-health.ts',
+  'package.json',
+  'packages/watchtower/package.json',
+  'packages/watchtower/tsconfig.json',
+  'packages/watchtower/tsconfig.spec.json',
+  'packages/watchtower/core/input-revisions.ts',
+  'packages/watchtower/core/service-storage.ts',
+  'packages/watchtower/index.ts',
+  'packages/watchtower/core/types.ts',
+  'packages/watchtower/core/runner.ts',
+  'packages/watchtower/core/launcher.ts',
+  'packages/watchtower/cli.ts',
+  'packages/watchtower/core/service-health.ts',
 ];
 
 export default defineConfig({
@@ -25,12 +29,14 @@ export default defineConfig({
       tsconfig: [
         'tsconfig.json',
         'tsconfig.watchtower.json',
+        'packages/watchtower/tsconfig.json',
+        'packages/watchtower/tsconfig.spec.json',
       ],
       inputs: {
-        directories: ['src', 'watchtower'],
+        directories: ['src', 'packages/watchtower'],
         files: [
           ...toolingFiles,
-          'watchtower/plugins/typecheck.ts',
+          'packages/watchtower/plugins/typecheck.ts',
           'tsconfig.json',
           'tsconfig.app.json',
           'tsconfig.spec.json',
@@ -45,10 +51,11 @@ export default defineConfig({
     }),
     eslintPlugin({
       inputs: {
-        directories: ['src', 'watchtower', 'scripts'],
+        directories: ['src', 'packages/watchtower', 'scripts'],
         files: [
           ...toolingFiles,
-          'watchtower/plugins/eslint.ts',
+          'packages/watchtower/plugins/eslint.ts',
+          'packages/watchtower/eslint.config.mjs',
           'package.json',
           'eslint.config.mjs',
           'tsconfig.json',

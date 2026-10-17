@@ -8,7 +8,7 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 - Keep `src/app/pages/` thin: it owns URL structure and Analog wiring, not business behavior.
 - Keep feature-specific schema, queries, validation, UI and tests together.
 - Move code to `src/shared/` only after it is genuinely used independently by multiple features.
-- Keep Watchtower tooling and its adapters under `watchtower/`, outside application source. Neither `src/` nor `watchtower/` may import the other; integrate through root tool configuration.
+- Keep Watchtower tooling and its adapters under `packages/watchtower/`, outside application source. Neither `src/` nor `packages/watchtower/` may import the other; integrate through root tool configuration.
 - Organize Watchtower runtime/protocol code in `core/`, standalone checks in `plugins/`, and Vite and Vitest integrations in `plugins-vite/` and `plugins-vitest/`. Colocate specs with their owning modules; keep standalone stress tooling in `tests/`. Keep its public library and CLI entry points at the Watchtower root.
 
 ## Angular Conventions
@@ -70,7 +70,7 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 - Use a dedicated subagent only to launch long-running watcher processes asynchronously and return immediately with the terminal ID or launch error. The subagent must not run status checks, poll service state, or wait for readiness.
 - The main agent owns service-state inspection and all status checks, including `bun run watchtower`; its automatic startup is part of that command. Continue other work after a manual launch subagent returns; check watcher health from the main agent when validation is needed.
 - Configure Watchtower plugins and external commands in `watchtower.config.ts`. Vite's plugin and Vitest's reporter remain separate tool integrations.
-- Use `bun run watchtower:watch` for foreground startup. It reuses live services and starts only missing services, sharing the startup lock with `bun run watchtower`. If all services are live it reports reuse and exits; Ctrl+C stops only the processes it started. Normally use `bun run watchtower` to recover missing services automatically; manual subset recovery uses `bun --watch watchtower/cli.ts watch <names...>`. Never start a second live service.
+- Use `bun run watchtower:watch` for foreground startup. It reuses live services and starts only missing services, sharing the startup lock with `bun run watchtower`. If all services are live it reports reuse and exits; Ctrl+C stops only the processes it started. Normally use `bun run watchtower` to recover missing services automatically; manual subset recovery uses `bun --watch node_modules/.bin/watchtower watch <names...>`. Never start a second live service.
 - Watchtower shares one native source subscription and scheduling lifecycle. Bun runtime watch mode reloads its config and imported infrastructure; ordinary source edits use incremental plugin checks. Services with the same PID share a process: restart that PID once, not each service, and leave Vite/Vitest running. The launcher leaves external peers running when a child exits; stopping it intentionally shuts down remaining children.
 - Use `bun run watchtower:stop` to stop all configured services and their registered launchers, whether started in the foreground or background. It serializes against startup, stops shared PIDs once, and escalates after a bounded graceful shutdown. It retains diagnostic state and logs.
 - For an explicitly requested full service reset, inspect the registered service states, run `bun run watchtower:stop`, then start `bun run watchtower:watch`.
@@ -81,7 +81,7 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 
 ## Watcher Stress Tests
 
-- Run `bun run watchtower:stresstest` for all twelve live-watcher regression scenarios, or pass case names to run a subset. Use `--help` to list cases.
+- Run `bun run --cwd packages/watchtower stresstest --root ../..` for all live-watcher regression scenarios, or pass case names to run a subset. Use `--help` to list cases.
 - This opt-in suite requires all five services to be healthy and temporarily modifies the home feature, its tests, the users tests and `tsconfig.json`. Do not edit these files during a run.
 - Backups, reports and the exclusive run lock live in `.agent/watcher-stress/`. SIGINT and SIGTERM request cleanup; allow restoration to finish. After a force kill, restore affected files from the backups before removing `run.lock`.
 

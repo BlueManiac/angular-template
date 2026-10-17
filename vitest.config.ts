@@ -1,10 +1,10 @@
 import angular from '@analogjs/vite-plugin-angular';
 import { defineConfig } from 'vitest/config';
-import TestServiceReporter from './watchtower/plugins-vitest/reporter.js';
-import { snapshotInputs, type InputDefinition } from './watchtower/core/input-revisions.js';
+import TestServiceReporter from '@angular-template/watchtower/vitest';
+import { snapshotInputs, type InputDefinition } from '@angular-template/watchtower';
 
 export const vitestInputs: InputDefinition = {
-  directories: ['src', 'watchtower'],
+  directories: ['src', 'packages/watchtower'],
   files: [
     'package.json',
     'eslint.config.mjs',
@@ -18,6 +18,7 @@ export const vitestInputs: InputDefinition = {
     'vitest.browser.config.ts',
     'drizzle.config.ts',
     'watchtower.config.ts',
+    'watchtower.config.spec.ts',
   ],
   accepts: file => file.startsWith('src/')
     ? !file.endsWith('.browser.spec.ts')
@@ -29,7 +30,8 @@ export const vitestTsconfigs = [
   'tsconfig.app.json',
   'tsconfig.spec.json',
   'tsconfig.watchtower.json',
-  'watchtower/tsconfig.spec.json',
+  'packages/watchtower/tsconfig.json',
+  'packages/watchtower/tsconfig.spec.json',
 ];
 export const testInputSnapshot = (root = process.cwd()) => snapshotInputs(vitestInputs, root);
 
@@ -47,8 +49,8 @@ export default defineConfig({
         test: {
           name: 'unit',
           environment: 'node',
-          include: ['watchtower/**/*.spec.ts'],
-          typecheck: { tsconfig: 'watchtower/tsconfig.spec.json' },
+          include: ['packages/watchtower/**/*.spec.ts', 'watchtower.config.spec.ts'],
+          typecheck: { tsconfig: 'packages/watchtower/tsconfig.spec.json' },
         },
       },
       {

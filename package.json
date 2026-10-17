@@ -2,16 +2,16 @@
   "name": "angular-fullstack-template",
   "private": true,
   "type": "module",
+  "workspaces": ["packages/*"],
   "scripts": {
     "dev": "vite",
-    "watchtower": "bun watchtower/cli.ts ensure",
-    "watchtower:watch": "bun watchtower/cli.ts up",
-    "watchtower:stop": "bun watchtower/cli.ts stop",
-    "watchtower:stresstest": "bun watchtower/tests/stresstest.mjs",
+    "watchtower": "watchtower ensure",
+    "watchtower:watch": "watchtower up",
+    "watchtower:stop": "watchtower stop",
     "build": "vite build",
     "lint": "eslint . && stylelint 'src/**/*.css'",
     "stylelint": "stylelint 'src/**/*.css'",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.watchtower.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.watchtower.json && bun run --cwd packages/watchtower typecheck",
     "test": "vitest run --project unit --project component",
     "test:watch": "vitest --project unit --project component --watch",
     "test:browser": "vitest run --config vitest.browser.config.ts",
@@ -39,6 +39,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@angular-template/watchtower": "workspace:*",
     "@analogjs/platform": "3.0.0-alpha.93",
     "@analogjs/vite-plugin-angular": "3.0.0-alpha.93",
     "@analogjs/vite-plugin-nitro": "3.0.0-alpha.93",
@@ -46,7 +47,6 @@
     "@angular/build": "22.2.2",
     "@csstools/postcss-global-data": "4.0.0",
     "@eslint/js": "10.0.1",
-    "@parcel/watcher": "2.6.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/user-event": "14.6.8",
     "@types/node": "26.6.5",
@@ -67,6 +67,6 @@
     "vitest-browser-angular": "0.5.1"
   },
   "patchedDependencies": {
-    "@analogjs/vite-plugin-angular@3.0.0-alpha.93": "watchtower/plugins-vite/angular/patches/@analogjs%2Fvite-plugin-angular@3.0.0-alpha.93.patch"
+    "@analogjs/vite-plugin-angular@3.0.0-alpha.93": "packages/watchtower/plugins-vite/angular/patches/@analogjs%2Fvite-plugin-angular@3.0.0-alpha.93.patch"
   }
 }
