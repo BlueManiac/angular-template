@@ -1,5 +1,5 @@
 import type { Plugin } from 'vite';
-import { watchServiceChecks } from '../../core/input-revisions';
+import { watchServiceChecks } from '../../core/input-revisions.js';
 
 type AngularCompilationRuntime = typeof globalThis & {
   __agentAngularCompilationActivity?: (pending: boolean) => void;

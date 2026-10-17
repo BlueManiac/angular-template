@@ -1,1 +1,3 @@
-export { UsersPage as default } from '../../features/users/users.page';
+import { UsersPage } from '../../features/users/users.page';
+
+export default UsersPage;

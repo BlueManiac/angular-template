@@ -64,6 +64,10 @@ on browser behavior.
 
 ## Layout
 
+[`tsconfig.json`](tsconfig.json) lets editors discover the tooling project and
+inherits the root [`tsconfig.watchtower.json`](../tsconfig.watchtower.json), keeping
+Node.js types and strict compiler settings aligned with the typecheck watcher.
+
 - `index.ts`: public library exports; `cli.ts`: configuration and command routing.
 - `core/`: runner, launcher lifecycle, contracts, input snapshots, state, and status.
 - `plugins/`: standalone TypeScript, ESLint, and Stylelint checks.

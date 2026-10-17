@@ -1,10 +1,10 @@
 import { resolve } from 'node:path';
 import ts from 'typescript';
-import type { Reporter } from 'vitest/reporters';
+import type { Reporter } from 'vitest/node';
 import type { ModuleNode } from 'vite';
-import { watchServiceChecks } from '../core/input-revisions';
-import { persistServiceState, type ServiceState } from '../core/service-storage';
-import type { InputSnapshot } from '../core/types';
+import { watchServiceChecks } from '../core/input-revisions.js';
+import { persistServiceState, type ServiceState } from '../core/service-storage.js';
+import type { InputSnapshot } from '../core/types.js';
 
 type TestRunEnd = NonNullable<Reporter['onTestRunEnd']>;
 type TestRunEndReason = Parameters<TestRunEnd>[2];

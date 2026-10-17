@@ -1,7 +1,7 @@
 import angular from '@analogjs/vite-plugin-angular';
 import { defineConfig } from 'vitest/config';
-import TestServiceReporter from './watchtower/plugins-vitest/reporter';
-import { snapshotInputs, type InputDefinition } from './watchtower/core/input-revisions';
+import TestServiceReporter from './watchtower/plugins-vitest/reporter.js';
+import { snapshotInputs, type InputDefinition } from './watchtower/core/input-revisions.js';
 
 export const vitestInputs: InputDefinition = {
   directories: ['src', 'watchtower'],
@@ -34,7 +34,6 @@ export const vitestTsconfigs = [
 export const testInputSnapshot = (root = process.cwd()) => snapshotInputs(vitestInputs, root);
 
 export default defineConfig({
-  plugins: [angular({ include: ['src/**/*.ts'], tsconfig: 'tsconfig.app.json' })],
   server: { watch: { ignored: ['**/.agent/**', '**/.watchtower/**'] } },
   test: {
     reporters: process.argv.includes('--watch') ? ['default', new TestServiceReporter({

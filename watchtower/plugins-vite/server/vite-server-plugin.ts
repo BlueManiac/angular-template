@@ -1,8 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { createLogger, type LogErrorOptions, type Logger, type Plugin } from 'vite';
-import { serviceStateFile } from '../../core/service-storage';
-import type { InputSnapshot } from '../../core/types';
+import { serviceStateFile } from '../../core/service-storage.js';
+import type { InputSnapshot } from '../../core/types.js';
 
 type ServerState = {
   owner: 'agent' | 'user';

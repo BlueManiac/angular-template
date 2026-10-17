@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
-import { transformWithEsbuild, type Plugin, type WebSocketClient } from 'vite';
-import { parseClientReport, type ClientReport } from './client-protocol';
+import { transformWithOxc, type Plugin, type WebSocketClient } from 'vite';
+import { parseClientReport, type ClientReport } from './client-protocol.js';
 
 type ClientIssue = {
   kind: 'browser-error' | 'console-error' | 'unhandled-rejection';
@@ -145,7 +145,7 @@ export function watchtowerClientPlugin(accepts: (file: string) => boolean): Plug
         const observerFile = resolve('watchtower/plugins-vite/client/dev-client-observer.ts');
         this.addWatchFile(observerFile);
         const source = await readFile(observerFile, 'utf8');
-        const transformed = await transformWithEsbuild(source, observerFile, { loader: 'ts' });
+        const transformed = await transformWithOxc(source, observerFile, { lang: 'ts' });
         return `${transformed.code}\nstartDevClientObserver(${JSON.stringify({ generation })});`;
       }
       return undefined;

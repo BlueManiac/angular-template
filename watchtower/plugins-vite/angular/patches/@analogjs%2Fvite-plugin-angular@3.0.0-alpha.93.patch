@@ -1,0 +1,111 @@
+diff --git a/src/lib/angular-vite-plugin.js b/src/lib/angular-vite-plugin.js
+index 9f24055ae885aaba31b5ce8b929dfb8dd6b17fa2..061030ea81d76a2e0c412ec641ba547f6e8eb9ec 100644
+--- a/src/lib/angular-vite-plugin.js
++++ b/src/lib/angular-vite-plugin.js
+@@ -169,6 +169,19 @@ function angular(options) {
+ 	let styleTransform;
+ 	let pendingCompilation;
+ 	let compilationLock = Promise.resolve();
++	let activeCompilationCount = 0;
++	const notifyCompilationActivity = () => {
++		globalThis.__agentAngularCompilationActivity?.(activeCompilationCount > 0);
++	};
++	const reportCompilationError = (error, ids) => {
++		const message = error instanceof Error ? error.message : String(error);
++		viteServer?.config.logger.error(`[@analogjs/vite-plugin-angular]: Watch compilation failed: ${message}`, {
++			error: Object.assign(new Error(message), {
++				id: ids?.[0] ?? resolve(pluginOptions.workspaceRoot, "tsconfig.json"),
++				plugin: "@analogjs/vite-plugin-angular:watch"
++			})
++		});
++	};
+ 	const hotUpdates = createHotUpdateBatcher((ids) => performCompilation(resolvedConfig, ids));
+ 	function angularPlugin() {
+ 		let isProd = false;
+@@ -259,6 +272,15 @@ function angular(options) {
+ 			configureServer(server) {
+ 				viteServer = server;
+ 				hotUpdates.configureServer(server);
++				const requestCompilation = async () => {
++					invalidateFsCaches();
++					invalidateTsconfigCaches();
++					await performCompilation(resolvedConfig);
++				};
++				globalThis.__agentAngularRequestCompilation = requestCompilation;
++				server.httpServer?.once("close", () => {
++					if (globalThis.__agentAngularRequestCompilation === requestCompilation) delete globalThis.__agentAngularRequestCompilation;
++				});
+ 				const invalidateCompilationOnFsChange = createFsWatcherCacheInvalidator(invalidateFsCaches, invalidateTsconfigCaches, () => performCompilation(resolvedConfig));
+ 				server.watcher.on("add", (file) => {
+ 					if (EXCLUDED_TS_EXT_REGEX.test(file)) invalidateSourceFiles(new Set([normalizePath(file)]));
+@@ -638,10 +660,16 @@ function angular(options) {
+ 							pendingCompilation = performCompilation(this.environment?.config ?? resolvedConfig);
+ 							initialCompilation = true;
+ 						}
+-						const tsMod = viteServer?.moduleGraph.getModuleById(id);
+-						if (tsMod) {
+-							const invalidated = tsMod.lastInvalidationTimestamp;
+-							if (testWatchMode && invalidated) pendingCompilation = performCompilation(this.environment?.config ?? resolvedConfig, [id]);
++						if (testWatchMode && !fileEmitter(id) && code.includes("@Component")) {
++							invalidateFsCaches();
++							invalidateTsconfigCaches();
++							pendingCompilation = performCompilation(this.environment?.config ?? resolvedConfig);
++						} else {
++							const tsMod = viteServer?.moduleGraph.getModuleById(id);
++							if (tsMod) {
++								const invalidated = tsMod.lastInvalidationTimestamp;
++								if (testWatchMode && invalidated) pendingCompilation = performCompilation(this.environment?.config ?? resolvedConfig, [id]);
++							}
+ 						}
+ 					}
+ 					const hasComponent = code.includes("@Component");
+@@ -780,6 +808,8 @@ function angular(options) {
+ 		return getTsConfigPath(tsConfigResolutionContext.root, tsconfigValue, tsConfigResolutionContext.isProd, isTest, tsConfigResolutionContext.isLib, pluginOptions.workspaceRoot);
+ 	}
+ 	async function performCompilation(config, ids) {
++		activeCompilationCount++;
++		notifyCompilationActivity();
+ 		let resolve;
+ 		const previousLock = compilationLock;
+ 		compilationLock = new Promise((r) => {
+@@ -794,8 +824,13 @@ function angular(options) {
+ 			transformFilter = integrations.transformFilter;
+ 			tsconfigResolver.setIntegrationIncludes(integrations.include);
+ 			await _doPerformCompilation(config, ids);
++		} catch (error) {
++			if (watchMode && viteServer) reportCompilationError(error, ids);
++			throw error;
+ 		} finally {
+ 			resolve();
++			activeCompilationCount--;
++			notifyCompilationActivity();
+ 		}
+ 	}
+ 	/**
+@@ -889,6 +924,10 @@ function angular(options) {
+ 		if (angularCompiler) await angularCompiler.analyzeAsync();
+ 		const transformers = mergeTransformers({ before: jit ? [compilerCli.constructorParametersDownlevelTransform(builder.getProgram()), cjt(() => builder.getProgram().getTypeChecker())] : [] }, jit ? {} : angularCompiler.prepareEmit().transformers);
+ 		const fileMetadata = getFileMetadata(builder, angularCompiler, pluginOptions.liveReload, pluginOptions.disableTypeChecking);
++		if (watchMode && viteServer && !isTest) {
++			const errors = collectProgramDiagnostics(builder.getProgram(), angularCompiler, pluginOptions.disableTypeChecking);
++			if (errors.length) reportCompilationError(new Error(errors.join("\n")), ids);
++		}
+ 		const writeFileCallback = (_filename, content, _a, _b, sourceFiles) => {
+ 			if (!sourceFiles?.length) return;
+ 			const filename = normalizePath(sourceFiles[0].fileName);
+@@ -1228,6 +1267,15 @@ function getDiagnosticsForSourceFile(sourceFile, disableTypeChecking, program, a
+ 		...angularDiagnostics
+ 	];
+ }
++function collectProgramDiagnostics(program, angularCompiler, disableTypeChecking) {
++	const ts = require("typescript");
++	return program.getSourceFiles().filter((sourceFile) => !sourceFile.isDeclarationFile && !/\.ngtypecheck\.[cm]?ts$/.test(sourceFile.fileName)).flatMap((sourceFile) => getDiagnosticsForSourceFile(sourceFile, !!disableTypeChecking, program, angularCompiler)).filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory?.Error).map((diagnostic) => {
++		const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
++		if (!diagnostic.file) return message;
++		const location = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
++		return `${diagnostic.file.fileName}:${location.line + 1}:${location.character + 1}: ${message}`;
++	});
++}
+ function markModuleSelfAccepting(mod) {
+ 	if ("_clientModule" in mod) mod["_clientModule"].isSelfAccepting = true;
+ 	return {

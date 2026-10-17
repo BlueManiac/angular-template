@@ -1,12 +1,14 @@
+import angularPlugin from '@analogjs/vite-plugin-angular';
 import platformPlugin from '@analogjs/platform';
+import nitroPlugin from '@analogjs/vite-plugin-nitro';
 import postcssGlobalData from '@csstools/postcss-global-data';
 import postcssCustomMedia from 'postcss-custom-media';
 import { defineConfig } from 'vite';
-import { angularCompilationActivityPlugin } from './watchtower/plugins-vite/angular/angular-compilation-activity-plugin';
-import { agentDevServerNitroDiagnostics } from './watchtower/plugins-vite/server/nitro-diagnostics';
-import { watchtowerServerPlugin } from './watchtower/plugins-vite/server/vite-server-plugin';
-import { watchtowerClientPlugin } from './watchtower/plugins-vite/client/vite-client-plugin';
-import { inputMatches, snapshotInputs, type InputDefinition } from './watchtower/core/input-revisions';
+import { angularCompilationActivityPlugin } from './watchtower/plugins-vite/angular/angular-compilation-activity-plugin.js';
+import { agentDevServerNitroDiagnostics } from './watchtower/plugins-vite/server/nitro-diagnostics.js';
+import { watchtowerServerPlugin } from './watchtower/plugins-vite/server/vite-server-plugin.js';
+import { watchtowerClientPlugin } from './watchtower/plugins-vite/client/vite-client-plugin.js';
+import { inputMatches, snapshotInputs, type InputDefinition } from './watchtower/core/input-revisions.js';
 
 export const viteInputs: InputDefinition = {
   directories: ['src', 'public', 'watchtower/plugins-vite'],
@@ -44,8 +46,9 @@ export default defineConfig(({ command }) => {
       platformPlugin({
         ssr: true,
         prerender: { routes: [] },
-        nitro: agentDevServerNitroDiagnostics(devServerState.serverDiagnostics),
       }),
+      angularPlugin(),
+      nitroPlugin(agentDevServerNitroDiagnostics(devServerState.serverDiagnostics)),
     ],
     server: { port: 5173, strictPort: true, watch: { ignored: ['**/.agent/**', '**/.watchtower/**'] } },
   };

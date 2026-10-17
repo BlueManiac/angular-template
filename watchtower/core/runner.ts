@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { relative, resolve } from 'node:path';
-import watcher from '@parcel/watcher';
 import { watchServiceChecks } from './input-revisions';
 import { persistServiceState, serviceStateFile, type ServiceState } from './service-storage';
 import type { InputSnapshot, WatchtowerConfig, WatchtowerPlugin } from './types';
@@ -44,6 +44,7 @@ export async function assertServicesAvailable(names: string[]): Promise<void> {
 
 export async function startWatchtower(config: WatchtowerConfig) {
   const root = resolve(config.root ?? process.cwd());
+  const watcher: typeof import('@parcel/watcher') = createRequire(import.meta.url)('@parcel/watcher');
   if (root !== process.cwd()) throw new Error('Watchtower must run from its configured project root');
   const names = config.plugins.map(plugin => plugin.name);
   if (new Set(names).size !== names.length || names.some(name => !/^[a-z][a-z0-9-]*$/.test(name))) {

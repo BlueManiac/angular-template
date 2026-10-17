@@ -1,4 +1,4 @@
-import type { ServerDiagnostics } from './vite-server-plugin';
+import type { ServerDiagnostics } from './vite-server-plugin.js';
 
 type RecordValue = Record<string, unknown>;
 

@@ -10,7 +10,7 @@ const templateFiles = ['src/**/*.html'];
 
 export default defineConfig([
   {
-    ignores: ['dist/**', '.agent/**', '.watchtower/**'],
+    ignores: ['dist/**', '.agent/**', '.bun/**', '.watchtower/**'],
   },
   {
     ...js.configs.recommended,

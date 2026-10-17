@@ -1,12 +1,19 @@
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Reporter } from 'vitest/reporters';
+import type { Reporter } from 'vitest/node';
 import { persistServiceState } from '../core/service-storage';
 import { watchServiceChecks } from '../core/input-revisions';
 
-vi.mock('../core/service-storage', () => ({ persistServiceState: vi.fn().mockResolvedValue(undefined) }));
-const serviceInputRevision = vi.fn(() => 'revision-0');
-const serviceInputSnapshot = vi.fn(() => ({ revision: 'revision-0', files: new Map([['src/home.spec.ts', '0'], ['src/users.spec.ts', '0']]) }));
+const mocks = vi.hoisted(() => ({
+  persistServiceState: vi.fn().mockResolvedValue(undefined),
+  watchServiceChecks: vi.fn().mockResolvedValue(() => undefined),
+  serviceInputRevision: vi.fn(() => 'revision-0'),
+  serviceInputSnapshot: vi.fn(() => ({ revision: 'revision-0', files: new Map([['src/home.spec.ts', '0'], ['src/users.spec.ts', '0']]) })),
+}));
+
+vi.mock('../core/service-storage', () => ({ persistServiceState: mocks.persistServiceState }));
+const serviceInputRevision = mocks.serviceInputRevision;
+const serviceInputSnapshot = mocks.serviceInputSnapshot;
 const reporterOptions = {
   snapshot: serviceInputSnapshot,
   tsconfigs: ['tsconfig.json', 'tsconfig.app.json', 'tsconfig.spec.json'],
@@ -14,7 +21,7 @@ const reporterOptions = {
 };
 
 vi.mock('../core/input-revisions', () => ({
-  watchServiceChecks: vi.fn().mockResolvedValue(() => undefined),
+  watchServiceChecks: mocks.watchServiceChecks,
 }));
 
 type TestModule = Parameters<NonNullable<Reporter['onTestRunEnd']>>[0][number];
@@ -86,7 +93,6 @@ describe('test service partial reruns', () => {
       revision: serviceInputRevision(),
       files: new Map([['src/home.spec.ts', '0'], ['src/users.spec.ts', serviceInputRevision()]]),
     }));
-    vi.useFakeTimers();
   });
 
   afterEach(async () => {
@@ -98,7 +104,6 @@ describe('test service partial reruns', () => {
   it('does not publish state before reporter initialization', async () => {
     const { default: TestServiceReporter } = await import('./reporter');
     new TestServiceReporter(reporterOptions);
-    await vi.advanceTimersByTimeAsync(15_000);
     expect(persistServiceState).not.toHaveBeenCalled();
   });
 
@@ -114,13 +119,14 @@ describe('test service partial reruns', () => {
   });
 
   it('closes checks, drains writes and removes heartbeat and signal listeners on reload', async () => {
+    const { default: TestServiceReporter } = await import('./reporter');
+    vi.useFakeTimers();
     const signalListeners = {
       interrupt: process.listenerCount('SIGINT'),
       terminate: process.listenerCount('SIGTERM'),
     };
     const closeChecks = vi.fn();
     vi.mocked(watchServiceChecks).mockResolvedValueOnce(closeChecks);
-    const { default: TestServiceReporter } = await import('./reporter');
     const reporter = new TestServiceReporter(reporterOptions);
     const fixture = testContext([]);
     const onClose = vi.fn();

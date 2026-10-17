@@ -1,1 +1,3 @@
-export { HomePage as default } from '../../features/home/home.page';
+import { HomePage } from '../../features/home/home.page';
+
+export default HomePage;
