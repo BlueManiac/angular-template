@@ -75,7 +75,7 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 
 ## Documentation
 
-- Document lasting information someone needs to use, operate, or change the project. A code change does not automatically need a documentation change.
+- Document how the project works, not how it changed. Keep change history in commits and pull requests. A code change does not automatically need a documentation change.
 - Keep READMEs focused on purpose, setup, supported workflows, configuration, and important user-facing limitations or compatibility changes.
 - Keep agent instructions focused on durable project conventions, boundaries, and non-obvious safety or validation rules. Do not turn them into a feature inventory or a record of past fixes.
 - Put implementation details and regression examples in code and tests; put fix summaries, investigation history, and validation results in commit messages, pull requests, or the task handoff, not permanent project docs.
@@ -84,7 +84,7 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 
 ## Runtime Validation
 
-- After an app edit, run `bun run check` from the repository root. It starts missing services, reuses live ones, and waits for current results. Read reported diagnostics first; healthy validation means all five services are available and `ready`.
+- After an app edit, run `bun run check` from the repository root. It starts missing services, reuses live ones, and waits for current results, including when selecting `vitest-browser`. Run checks directly without sleeps or output filtering; report failures as shown. Healthy default validation means all five services are available and `ready`.
 - Use the live typecheck, test, ESLint, and Stylelint watchers for routine app validation, not duplicate one-shot checks. On-demand Vite compilation is not project-wide validation. Report blocked checks rather than bypassing or weakening them.
 - Validate Watchtower package changes separately with `bun run --cwd packages/watchtower typecheck`, `lint`, and `test`.
 - Use root `bun run dev` for foreground logs and `bun run stop` to stop configured services. Ctrl+C in `dev` also stops all configured services, including reused ones.
