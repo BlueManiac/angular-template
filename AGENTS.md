@@ -47,7 +47,7 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 - Watchtower package tests use its Node-only `unit` project; application tests use the Angular `component` project. Typecheck app and tooling with their separate TypeScript configurations.
 - Browser tests cost more to write and run; use them only when happy-dom cannot reliably verify the behavior: layout/scrolling, native focus and keyboard behavior, real navigation, or browser-only APIs and libraries.
 - Keep business logic, state changes, ordinary clicks, and rendered-content assertions in unit/component tests. Do not duplicate that coverage in Browser Mode; test only the browser-dependent interaction there.
-- For routine browser validation, use `bun run check vitest-browser` to start or reuse its persistent watcher, including for changes to specific test files. Do not launch a separate `test:browser` process; reserve one-shot browser runs for CI or explicit user requests. Leave the default-browser runner open for automatic reruns.
+- For routine browser validation, use `bun run check vitest-browser` to start or reuse its persistent headless Chromium watcher, including for changes to specific test files. It needs no browser tab. Do not launch a separate `test:browser` process; reserve one-shot browser runs for CI or explicit user requests.
 - Broaden to the full test suite only for shared test configuration, shared infrastructure, or cross-feature changes.
 - Do not add tests for trivial route re-exports.
 

@@ -83,13 +83,19 @@ repository root, run:
 bun run check vitest-browser
 ```
 
-The first check starts `test:browser:watch` and opens the runner in your default
-browser. The service also reports the runner URL for inspection. Keep
-that browser session open: Vitest watches dependencies and reruns affected tests
-without launching another test process or browser window. Repeating the check
-reuses the live service and waits for current results, with failures and test
-counts reported separately from component tests. No app development server is
-needed. One-shot `test:browser` remains available for CI.
+Install the managed Chromium runtime once with
+`bun run --cwd apps/web test:browser:install`. The first check starts
+`test:browser:watch` with Playwright and headless Chromium. Vitest reuses the
+managed browser for affected-test reruns; no default-browser tab is opened or
+required to stay visible. Repeating the check reuses the live service and waits
+for current results, with failures and test counts reported separately from
+component tests. No app development server is needed. One-shot `test:browser`
+remains available for CI.
+
+Restarts close the managed browser and create a new runner session.
+Global styles used outside the test import graph
+(for example through PostCSS) must be included in `test.forceRerunTriggers`; the
+app config includes `src/styles.css`.
 
 An external service with `autoStart: false` is excluded from default `check`,
 `status`, and `up` startup/reporting. Select it explicitly to validate it; selected

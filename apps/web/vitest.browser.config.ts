@@ -1,6 +1,6 @@
 import angular from '@analogjs/vite-plugin-angular';
-import { preview } from '@vitest/browser-preview';
-import { defineConfig } from 'vitest/config';
+import { playwright } from '@vitest/browser-playwright';
+import { configDefaults, defineConfig } from 'vitest/config';
 import TestServiceReporter from '@angular-template/watchtower/vitest';
 import { snapshotInputs, type InputDefinition } from '@angular-template/watchtower';
 
@@ -19,6 +19,8 @@ export default defineConfig({
   },
   test: {
     name: 'browser',
+    attachmentsDir: '.agent/vitest-attachments',
+    forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/src/styles.css'],
     reporters: process.argv.includes('--watch') ? ['default', new TestServiceReporter({
       serviceName: 'vitest-browser',
       snapshot: browserTestInputSnapshot,
@@ -26,10 +28,11 @@ export default defineConfig({
       incrementalFile: file => file.startsWith('src/') && !file.startsWith('src/test/'),
     })] : ['default'],
     include: ['src/**/*.browser.spec.ts'],
-    setupFiles: ['./src/test/browser-setup.ts'],
+    setupFiles: ['./src/styles.css', './src/test/browser-setup.ts'],
     browser: {
       enabled: true,
-      provider: preview(),
+      headless: true,
+      provider: playwright(),
       instances: [{ browser: 'chromium' }],
     },
   },
