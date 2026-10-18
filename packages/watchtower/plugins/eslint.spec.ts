@@ -40,7 +40,7 @@ export default [
     child.once('error', reject);
     child.once('exit', resolveExit);
   });
-  function settled(status: string, revision = snapshotInputs(eslintInputs, directory).revision): Promise<{ status: string; diagnostics: string[] }> {
+  function settled(status: string, revision = snapshotInputs(eslintInputs, directory).revision): Promise<{ status: string; diagnostics: string[]; summary?: string }> {
     const timeoutError = new Error(`ESLint fixture did not reach ${status}`);
     return new Promise((resolveState, reject) => {
       const timer = setTimeout(() => {
@@ -69,11 +69,11 @@ export default [
     };
   }
   try {
-    await settled('ready');
+    expect((await settled('ready')).summary).toBe('3 files');
     const initial = await tracked();
     expect(initial.files.sort()).toEqual(['src/other.js', 'src/probe.js']);
     await writeFile(resolve(directory, 'src/probe.js'), 'debugger; // local edit\n');
-    await settled('ready');
+    expect((await settled('ready')).summary).toBe('3 files');
     const local = await tracked();
     expect(local.configurations).toBe(initial.configurations);
     expect(local.files.slice(initial.files.length)).toEqual(['src/probe.js']);
@@ -93,7 +93,7 @@ export default [
     expect(partial.files.slice(configurationEdit.files.length)).toEqual(['src/other.js']);
 
     await rm(resolve(directory, 'src/probe.js'));
-    await settled('ready');
+    expect((await settled('ready')).summary).toBe('2 files');
     const removed = await tracked();
     expect(removed).toEqual(partial);
     await writeFile(resolve(directory, 'src/probe.js'), 'debugger;\n');
@@ -114,6 +114,10 @@ export default [
 
     await writeFile(resolve(directory, 'eslint.config.mjs'), configuration('off'));
     await settled('ready');
+    await writeFile(resolve(directory, 'src/probe.js'), 'debugger;\n');
+    await settled('ready');
+    await writeFile(resolve(directory, 'eslint.config.mjs'), configuration('warn'));
+    expect((await settled('ready')).summary).toBe('3 files, 1 warning');
   } finally {
     child.kill('SIGTERM');
     await exited;

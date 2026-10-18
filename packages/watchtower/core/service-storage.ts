@@ -7,6 +7,7 @@ export type ServiceState<TDiagnostic = string> = {
   status: ServiceStatus;
   updatedAt: string;
   validatedRevision?: string;
+  summary?: string;
   server: {
     pid: number;
     heartbeatAt: string;

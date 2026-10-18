@@ -30,10 +30,12 @@ export function eslintPlugin({ inputs: definition }: { inputs: InputDefinition }
       for (const result of checked) next.set(result.filePath, result);
       fileResults = next;
       const results = [...next.values()];
+      const warnings = diagnostics(results, 1);
       return {
         status: results.some(result => result.errorCount > 0) ? 'degraded' : 'ready',
         diagnostics: diagnostics(results, 2),
-        warnings: diagnostics(results, 1),
+        warnings,
+        summary: `${results.length} file${results.length === 1 ? '' : 's'}${warnings.length > 0 ? `, ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : ''}`,
       };
     },
   };

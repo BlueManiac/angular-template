@@ -23,7 +23,10 @@ export function typecheckPlugin(options: { inputs: InputDefinition; tsconfig: st
       snapshot: root => snapshotInputs(inputs, root),
       async check(context) {
         const results = await Promise.all(projects.map(project => project.check(context)));
-        return { diagnostics: results.flatMap(result => result.diagnostics) };
+        return {
+          diagnostics: results.flatMap(result => result.diagnostics),
+          summary: `${projects.length} project${projects.length === 1 ? '' : 's'}`,
+        };
       },
     };
   }
@@ -64,6 +67,7 @@ export function typecheckPlugin(options: { inputs: InputDefinition; tsconfig: st
       };
       builder = ts.createSemanticDiagnosticsBuilderProgram(parsed.fileNames, parsed.options, host, builder);
       return {
+        summary: '1 project',
         diagnostics: [
           ...builder.getConfigFileParsingDiagnostics(),
           ...builder.getOptionsDiagnostics(),

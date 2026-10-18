@@ -270,6 +270,15 @@ and run independently across plugins. Edits received during a check schedule a
 follow-up if the input revision changed. Exceptions publish an error for that
 plugin without stopping its peers. Optional `dispose()` releases plugin resources.
 
+Checks may also return an optional `summary` string. It is persisted in service
+state and JSON status output, and appended to the readable service line alongside
+any server URL. Whitespace is collapsed so each service remains on one line.
+Older services without a summary keep their existing output. Typecheck reports
+configured project counts; ESLint and Stylelint report tracked file counts and
+any warnings. Vitest reports discovered test counts, outcomes, and test file counts,
+retaining totals for unchanged files across incremental reruns and removing deleted
+files. These totals describe the tracked suite, not just the latest rerun.
+
 Every plugin and external service declares `snapshot(root)` to identify its
 relevant files and revision. Status uses that same callback; there are no implicit
 service-name defaults. Optional `accepts(file)` routes native source events cheaply.

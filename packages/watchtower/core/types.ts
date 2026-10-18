@@ -11,6 +11,7 @@ export type CheckContext = {
 
 export type CheckResult = {
   diagnostics: string[];
+  summary?: string;
   warnings?: string[];
   status?: 'ready' | 'degraded' | 'error';
 };

@@ -105,6 +105,7 @@ export async function startWatchtower(config: WatchtowerConfig) {
     if (inputs.revision === service.state.validatedRevision) return;
     const firstCheck = service.state.validatedRevision === undefined;
     service.state.status = 'pending';
+    delete service.state.summary;
     service.state.diagnostics = [];
     persist(service);
     const changedFiles = [...new Set([...inputs.files.keys(), ...(service.validated?.files.keys() ?? [])])]
@@ -115,6 +116,7 @@ export async function startWatchtower(config: WatchtowerConfig) {
         service.validated = inputs;
         service.state.status = result.status ?? (result.diagnostics.length > 0 ? 'degraded' : 'ready');
         service.state.diagnostics = result.diagnostics;
+        if (result.summary !== undefined) service.state.summary = result.summary;
         for (const warning of result.warnings ?? []) console.warn(`${service.plugin.name}: ${warning}`);
       } catch (error: unknown) {
         service.validated = undefined;

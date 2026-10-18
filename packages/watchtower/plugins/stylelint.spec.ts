@@ -43,7 +43,7 @@ export default stylelint.createPlugin(rule.ruleName, rule);
     child.once('error', reject);
     child.once('exit', resolveExit);
   });
-  function settled(status: string, runtimeVersion = 1, minimumChecks = 0): Promise<{ diagnostics: string[] }> {
+  function settled(status: string, runtimeVersion = 1, minimumChecks = 0): Promise<{ diagnostics: string[]; summary?: string }> {
     const revision = snapshotInputs(stylelintInputs, directory).revision;
     return new Promise((resolveState, reject) => {
       const timer = setTimeout(() => {
@@ -68,7 +68,7 @@ export default stylelint.createPlugin(rule.ruleName, rule);
   const tracked = async () => (await readFile(resolve(directory, 'linted-files.log'), 'utf8'))
     .trim().split('\n').map(file => relative(directory, file));
   try {
-    await settled('ready');
+    expect((await settled('ready')).summary).toBe('2 files');
     const initial = await tracked();
     expect(initial.sort()).toEqual(['src/other.css', 'src/probe.css']);
     const revision = snapshotInputs(stylelintInputs, directory).revision;
@@ -78,13 +78,14 @@ export default stylelint.createPlugin(rule.ruleName, rule);
     await writeFile(resolve(directory, 'src/probe.css'), '.probe { color: #invalid; }\n');
     expect((await settled('degraded')).diagnostics.some(message => message.includes('color-no-invalid-hex'))).toBe(true);
     const local = await tracked();
+    expect((await settled('degraded')).summary).toBe('2 files');
     expect(local.slice(initial.length)).toEqual(['src/probe.css']);
     await writeFile(resolve(directory, 'src/other.css'), '.other { color: green; }\n');
     expect((await settled('degraded')).diagnostics.some(message => message.includes('src/probe.css'))).toBe(true);
     const unrelated = await tracked();
     expect(unrelated.slice(local.length)).toEqual(['src/other.css']);
     await rm(resolve(directory, 'src/probe.css'));
-    await settled('ready');
+    expect((await settled('ready')).summary).toBe('1 file');
     expect(await tracked()).toEqual(unrelated);
     await writeFile(resolve(directory, 'src/probe.css'), '.probe { color: #invalid; }\n');
     await settled('degraded');

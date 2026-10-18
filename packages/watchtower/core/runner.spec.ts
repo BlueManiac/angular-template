@@ -51,6 +51,7 @@ it('retains diagnostics across independent application and tooling compiler prog
   });
   try {
     const initial = await check(true, []);
+    expect(initial.summary).toBe('2 projects');
     expect(initial.diagnostics).toHaveLength(2);
     expect(initial.diagnostics.some(message => message.includes('src/app.ts'))).toBe(true);
     expect(initial.diagnostics.some(message => message.includes('watchtower/tool.ts'))).toBe(true);
@@ -92,7 +93,7 @@ export default { debounceMs: 10, plugins: [typecheckPlugin({ tsconfig: 'tsconfig
       await new Promise(resolve => setTimeout(resolve, 200));
     }
     if (text === 'throw') throw new Error('probe exception');
-    return { diagnostics: text === 'fail' ? ['probe failed'] : [] };
+    return { diagnostics: text === 'fail' ? ['probe failed'] : [], summary: '1 file' };
   },
 }] };
 `);
@@ -104,7 +105,7 @@ export default { debounceMs: 10, plugins: [typecheckPlugin({ tsconfig: 'tsconfig
     child.once('error', reject);
     child.once('exit', () => resolveExit());
   });
-  function settled(name: string, status: string): Promise<{ server: { pid: number }; diagnostics: string[] }> {
+  function settled(name: string, status: string): Promise<{ server: { pid: number }; diagnostics: string[]; summary?: string }> {
     const stateDirectory = resolve(directory, '.watchtower', name);
     const revision = snapshotInputs(name === 'typecheck' ? { ...fixtureInputs, files: ['watchtower.config.ts', 'tsconfig.json'], accepts: file => file.endsWith('.ts') } : { ...fixtureInputs, accepts: file => file.endsWith('.css') }, directory).revision;
     return new Promise((resolveState, reject) => {
@@ -130,6 +131,8 @@ export default { debounceMs: 10, plugins: [typecheckPlugin({ tsconfig: 'tsconfig
   try {
     const [typecheck, probe] = await Promise.all([settled('typecheck', 'ready'), settled('probe', 'ready')]);
     expect(typecheck.server.pid).toBe(probe.server.pid);
+    expect(typecheck.summary).toBe('1 project');
+    expect(probe.summary).toBe('1 file');
     const initial = await checks();
     await writeFile(resolve(directory, 'src/probe.ts'), 'export const value: number = "wrong";\n');
     expect((await settled('typecheck', 'degraded')).diagnostics.some(text => text.includes('TS2322'))).toBe(true);

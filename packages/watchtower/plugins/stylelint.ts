@@ -30,10 +30,12 @@ export function stylelintPlugin(options: { inputs: InputDefinition; configFile: 
       }
       fileResults = next;
       const results = [...next.values()];
+      const warnings = diagnostics(results, 'warning');
       return {
         status: results.some(result => result.errored) ? 'degraded' : 'ready',
         diagnostics: diagnostics(results, 'error'),
-        warnings: diagnostics(results, 'warning'),
+        warnings,
+        summary: `${results.length} file${results.length === 1 ? '' : 's'}${warnings.length > 0 ? `, ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : ''}`,
       };
     },
   };

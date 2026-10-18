@@ -41,6 +41,7 @@ let latestCycle = 0;
 const activeCycles: TestCycle[] = [];
 let closeChecks: (() => void) | undefined;
 const moduleFailures = new Map<string, { file: string; diagnostics: TestDiagnostic[] }>();
+const moduleCounts = new Map<string, { file: string; passed: number; failed: number; skipped: number; pending: number }>();
 let runDiagnostics: TestDiagnostic[] = [];
 let validatedInputs: InputSnapshot | undefined;
 let validatedSpecifications = new Set<string>();
@@ -130,6 +131,7 @@ function startCycle(inputs: InputSnapshot, certifiesRevision: boolean, specifica
   latestCycle += 1;
   activeCycles.push({ generation: latestCycle, inputs, certifiesRevision, ...(specifications ? { specifications } : {}) });
   state.status = 'pending';
+  delete state.summary;
   state.diagnostics = [];
   persist();
 }
@@ -139,8 +141,16 @@ function finishCycle(cycle: TestCycle, testModules: readonly TestModule[], reaso
     return;
   }
 
+  if (cycle.specifications) {
+    for (const key of moduleCounts.keys()) {
+      if (!cycle.specifications.has(key)) moduleCounts.delete(key);
+    }
+  }
   for (const module of testModules) {
     const key = `${module.project.name}:${module.moduleId}`;
+    const counts = { file: module.moduleId, passed: 0, failed: 0, skipped: 0, pending: 0 };
+    for (const test of module.children.allTests()) counts[test.result().state] += 1;
+    moduleCounts.set(key, counts);
     const diagnostics = moduleDiagnostics(module);
     if (diagnostics.length > 0) {
       moduleFailures.set(key, { file: module.moduleId, diagnostics });
@@ -164,6 +174,16 @@ function finishCycle(cycle: TestCycle, testModules: readonly TestModule[], reaso
 function refreshResult(): void {
   state.diagnostics = [...moduleFailures.values()].flatMap((failure) => failure.diagnostics).concat(runDiagnostics).slice(0, maxDiagnostics);
   state.status = moduleFailures.size === 0 && runDiagnostics.length === 0 ? 'ready' : 'degraded';
+  const totals = { passed: 0, failed: 0, skipped: 0, pending: 0 };
+  for (const counts of moduleCounts.values()) {
+    totals.passed += counts.passed;
+    totals.failed += counts.failed;
+    totals.skipped += counts.skipped;
+    totals.pending += counts.pending;
+  }
+  const total = totals.passed + totals.failed + totals.skipped + totals.pending;
+  const outcomes = Object.entries(totals).filter(([, count]) => count > 0).map(([state, count]) => `${count} ${state}`);
+  state.summary = `${total} test${total === 1 ? '' : 's'}${outcomes.length > 0 ? ` (${outcomes.join(', ')})` : ''}, ${moduleCounts.size} file${moduleCounts.size === 1 ? '' : 's'}`;
   persist();
 }
 
@@ -252,6 +272,9 @@ class TestServiceReporter implements Reporter {
   onTestRemoved(trigger?: string) {
     if (!trigger) {
       return;
+    }
+    for (const [key, counts] of moduleCounts) {
+      if (resolve(counts.file) === resolve(trigger)) moduleCounts.delete(key);
     }
     for (const [key, failure] of moduleFailures) {
       if (resolve(failure.file) === resolve(trigger)) {

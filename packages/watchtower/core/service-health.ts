@@ -7,6 +7,7 @@ import type { StatusReporter } from './types.ts';
 type ServiceState = {
   status: ServiceStatus;
   validatedRevision?: string;
+  summary?: string;
   server: {
     pid: number;
     heartbeatAt: string;
@@ -22,6 +23,7 @@ type ServiceStatusRecord = {
   available: boolean;
   pid?: number;
   url?: string;
+  summary?: string;
   heartbeatAgeMs?: number;
   diagnostics?: number;
   diagnosticMessages?: unknown[];
@@ -50,6 +52,7 @@ function parseState(value: unknown): ServiceState | undefined {
     status: value.status as ServiceStatus,
     server: { pid: server.pid, heartbeatAt: server.heartbeatAt, ...(typeof server.url === 'string' ? { url: server.url } : {}) },
     diagnostics: value.diagnostics,
+    ...(typeof value.summary === 'string' ? { summary: value.summary } : {}),
     ...(typeof value.validatedRevision === 'string' ? { validatedRevision: value.validatedRevision } : {}),
   };
 }
@@ -114,6 +117,7 @@ async function inspectService(serviceName: string, revisionForService: () => str
       available,
       pid: state.server.pid,
       ...(state.server.url ? { url: state.server.url } : {}),
+      ...(state.summary !== undefined ? { summary: state.summary } : {}),
       heartbeatAgeMs,
       diagnostics: state.diagnostics.length,
       ...(status !== 'ready' && state.diagnostics.length > 0 ? { diagnosticMessages: state.diagnostics } : {}),
@@ -144,12 +148,14 @@ export async function reportServices(serviceNames: string[], revisions: Readonly
   if (!json) {
     console.log(`${services.filter(service => service.status === 'ready').length}/${services.length} services ready`);
   }
+  const nameWidth = Math.max(...services.map(service => service.service.length));
   for (const service of services) {
     if (json) {
       console.log(JSON.stringify(service));
       continue;
     }
-    console.log(`  ${service.status.toUpperCase().padEnd(8)} ${service.service}${service.url ? `  ${service.url}` : ''}`);
+    const details = [service.url, service.summary?.replace(/\s+/g, ' ').trim()].filter(Boolean).join('  ');
+    console.log(`  ${service.status.toUpperCase().padEnd(8)} ${details ? `${service.service.padEnd(nameWidth)}  ${details}` : service.service}`);
     if (service.status !== 'ready') {
       console.log(`    State: ${service.stateFile}${service.pid ? ` (PID ${service.pid})` : ''}`);
       if (service.error) console.log(`    ${service.error}`);

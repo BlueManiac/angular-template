@@ -13,15 +13,19 @@ let directory: string;
 const script = fileURLToPath(new URL('../cli.ts', import.meta.url));
 const fixtureInputs = { directories: ['src'], files: ['watchtower.config.ts'] };
 
-async function state(status: string, pid = process.pid, revision = snapshotInputs(fixtureInputs, directory).revision, diagnostics: unknown[] = status === 'degraded' ? ['probe failed'] : []): Promise<void> {
+async function state(status: string, pid = process.pid, revision = snapshotInputs(fixtureInputs, directory).revision, diagnostics: unknown[] = status === 'degraded' ? ['probe failed'] : [], details: { summary?: unknown; url?: string } = {}): Promise<void> {
   const file = resolve(directory, '.watchtower/probe/service.json');
   const temporary = `${file}.tmp`;
-  await writeFile(temporary, JSON.stringify({ status, validatedRevision: revision, server: { pid, heartbeatAt: new Date().toISOString() }, diagnostics }));
+  await writeFile(temporary, JSON.stringify({
+    status, validatedRevision: revision,
+    server: { pid, heartbeatAt: new Date().toISOString(), ...(details.url ? { url: details.url } : {}) },
+    diagnostics, ...(details.summary !== undefined ? { summary: details.summary } : {}),
+  }));
   await rename(temporary, file);
 }
 
-function inspect(json = true, service = 'probe') {
-  const child = spawn('bun', [script, 'status', service, ...(json ? ['--json'] : [])], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
+function inspect(json = true, service: string | string[] = 'probe') {
+  const child = spawn('bun', [script, 'status', ...typeof service === 'string' ? [service] : service, ...(json ? ['--json'] : [])], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (data: Buffer) => { output += data.toString(); });
   const completed = new Promise<{ code: number | null; output: string }>((resolvePromise, reject) => {
@@ -116,6 +120,56 @@ describe('service status settling', () => {
     expect(result.code).toBe(0);
     expect(result.output).toBe('1/1 services ready\n  READY    probe\nbrowser client count unknown\n  UNKNOWN  no current page observed\n');
     expect(result.output).not.toContain('heartbeatAgeMs');
+  });
+
+  it('appends summaries and existing URLs without adding service lines', async () => {
+    await state('ready', process.pid, undefined, [], {
+      summary: '20 tests (20 passed), 4 files',
+      url: 'http://localhost:5173',
+    });
+    const result = await inspect(false).completed;
+    expect(result.code).toBe(0);
+    expect(result.output.split('\n')[1]).toBe('  READY    probe  http://localhost:5173  20 tests (20 passed), 4 files');
+    const json = await inspect().completed;
+    expect(JSON.parse(json.output)).toMatchObject({
+      summary: '20 tests (20 passed), 4 files', url: 'http://localhost:5173',
+    });
+  });
+
+  it('collapses summary whitespace to keep service details on one line', async () => {
+    await state('ready', process.pid, undefined, [], { summary: '  20 tests\n\t(20 passed)\r\n' });
+    const result = await inspect(false).completed;
+    expect(result.output.split('\n')[1]).toBe('  READY    probe  20 tests (20 passed)');
+    expect(result.output.split('\n')[2]).toBe('browser client count unknown');
+  });
+
+  it('aligns details using the longest selected service name', async () => {
+    const configFile = resolve(directory, 'watchtower.config.ts');
+    await writeFile(configFile, (await readFile(configFile, 'utf8')).replace(
+      'externalServices: [',
+      `externalServices: [{ name: 'vite-server', command: [], snapshot: root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root) }, `,
+    ));
+    await state('ready', process.pid, undefined, [], { summary: '2 projects' });
+    await mkdir(resolve(directory, '.watchtower/vite-server'), { recursive: true });
+    await writeFile(resolve(directory, '.watchtower/vite-server/service.json'), JSON.stringify({
+      status: 'ready',
+      validatedRevision: snapshotInputs(fixtureInputs, directory).revision,
+      server: { pid: process.pid, heartbeatAt: new Date().toISOString(), url: 'http://localhost:5173' },
+      diagnostics: [],
+    }));
+    const result = await inspect(false, ['probe', 'vite-server']).completed;
+    expect(result.code).toBe(0);
+    expect(result.output.split('\n').slice(1, 3)).toEqual([
+      '  READY    probe        2 projects',
+      '  READY    vite-server  http://localhost:5173',
+    ]);
+  });
+
+  it('ignores invalid optional summaries without losing service health', async () => {
+    await state('ready', process.pid, undefined, [], { summary: 20 });
+    const result = await inspect().completed;
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.output)).not.toHaveProperty('summary');
   });
 
   it('reports only required services when no advisory reporters are configured', async () => {

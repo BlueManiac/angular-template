@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Reporter } from 'vitest/node';
+import type { Reporter, TestState } from 'vitest/node';
 import { persistServiceState } from '../core/service-storage';
 import { watchServiceChecks } from '../core/input-revisions';
 
@@ -75,13 +75,16 @@ function inputs(revision: string, changed: Record<string, string> = {}) {
   });
 }
 
-function testModule(file: string, failed: boolean): TestModule {
+function testModule(file: string, failed: boolean, states: TestState[] = []): TestModule {
   return {
     moduleId: resolve(file),
     relativeModuleId: file,
     project: { name: 'component' },
     errors: () => failed ? [new Error(`${file} failed`)] : [],
-    children: { allTests: () => [] },
+    children: {
+      allTests: (state?: TestState) => states.filter(value => state === undefined || value === state)
+        .map(value => ({ fullName: `${file} test`, result: () => ({ state: value }) })),
+    },
   } as unknown as TestModule;
 }
 
@@ -106,6 +109,53 @@ describe('test service partial reruns', () => {
     const { default: TestServiceReporter } = await import('./reporter');
     new TestServiceReporter(reporterOptions);
     expect(persistServiceState).not.toHaveBeenCalled();
+  });
+
+  it('reports discovered tests and outcomes across partial reruns and file removal', async () => {
+    const { default: TestServiceReporter } = await import('./reporter');
+    const reporter = new TestServiceReporter(reporterOptions);
+    const home = testModule('src/home.spec.ts', false, ['passed', 'skipped', 'pending']);
+    const users = testModule('src/users.spec.ts', true, ['passed', 'failed']);
+    const fixture = testContext([home, users]);
+    await reporter.onInit(fixture.context);
+    await reporter.onTestRunStart(fixture.specifications);
+    reporter.onTestRunEnd([home, users], [], 'failed');
+    await vi.waitFor(() => expect(vi.mocked(persistServiceState).mock.lastCall?.[1]).toMatchObject({
+      summary: '5 tests (2 passed, 1 failed, 1 skipped, 1 pending), 2 files',
+    }));
+
+    await reporter.onTestRunStart(fixture.specifications.slice(1));
+    reporter.onTestRunEnd([testModule('src/users.spec.ts', false, ['passed', 'passed', 'passed'])], [], 'passed');
+    await vi.waitFor(() => expect(vi.mocked(persistServiceState).mock.lastCall?.[1]).toMatchObject({
+      status: 'ready', summary: '6 tests (4 passed, 1 skipped, 1 pending), 2 files',
+    }));
+    reporter.onTestRemoved(resolve('src/home.spec.ts'));
+    await vi.waitFor(() => expect(vi.mocked(persistServiceState).mock.lastCall?.[1]).toMatchObject({
+      summary: '3 tests (3 passed), 1 file',
+    }));
+    reporter.onTestRemoved(resolve('src/users.spec.ts'));
+    await vi.waitFor(() => expect(vi.mocked(persistServiceState).mock.lastCall?.[1]).toMatchObject({ summary: '0 tests, 0 files' }));
+  });
+
+  it('replaces suite counts on full discovery and clears the summary while pending', async () => {
+    const { default: TestServiceReporter } = await import('./reporter');
+    const reporter = new TestServiceReporter(reporterOptions);
+    const home = testModule('src/home.spec.ts', false, ['passed']);
+    const users = testModule('src/users.spec.ts', false, ['passed', 'passed']);
+    const fixture = testContext([home, users]);
+    await reporter.onInit(fixture.context);
+    await reporter.onTestRunStart(fixture.specifications);
+    reporter.onTestRunEnd([home, users], [], 'passed');
+    await vi.waitFor(() => expect(vi.mocked(persistServiceState).mock.lastCall?.[1]).toMatchObject({
+      summary: '3 tests (3 passed), 2 files',
+    }));
+    vi.mocked(fixture.context.globTestSpecifications).mockResolvedValue(fixture.specifications.slice(0, 1));
+    await reporter.onTestRunStart(fixture.specifications.slice(0, 1));
+    await vi.waitFor(() => expect(vi.mocked(persistServiceState).mock.lastCall?.[1]).not.toHaveProperty('summary'));
+    reporter.onTestRunEnd([home], [], 'passed');
+    await vi.waitFor(() => expect(vi.mocked(persistServiceState).mock.lastCall?.[1]).toMatchObject({
+      summary: '1 test (1 passed), 1 file',
+    }));
   });
 
   it('registers checks and publishes state under the vitest service name', async () => {
