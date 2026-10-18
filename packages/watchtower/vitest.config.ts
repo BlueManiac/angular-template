@@ -7,7 +7,7 @@ export default defineConfig({
     name: 'unit',
     environment: 'node',
     include: ['**/*.spec.ts'],
-    exclude: ['node_modules/**'],
+    exclude: ['node_modules/**', '.agent/**'],
     typecheck: { tsconfig: 'tsconfig.spec.json' },
   },
 });

@@ -38,12 +38,29 @@ test configurations do not inherit application configuration. The Angular
 regressions use the development dependency and patch declared in this manifest;
 Bun workspaces also register that patch in the root manifest.
 
-The stress CLI is intentionally a template integration harness: invoke
-`watchtower-stresstest` from the consuming app's root (`apps/web/`). It uses the caller's
-working directory, never the installed package's parent directory. The
-`stresstest` script belongs only to this package; from the workspace root use
-`bun run --cwd packages/watchtower stresstest --root ../../apps/web`. Add case names to
-select a subset, or `--help` to list cases.
+The stress CLI is self-contained: run `bun run --cwd packages/watchtower stresstest`
+from the workspace root, or invoke `watchtower-stresstest` from any directory.
+It creates a tiny vanilla TypeScript project under this package's
+`.agent/watcher-stress/`, using package-owned dependencies and five real services:
+TypeScript, ESLint, Stylelint, Vite, and Vitest. No web app, Angular runtime,
+existing services, or fixed port is required. It never reads or modifies app
+source, configuration, or service state. Add case names to select a subset, or
+`--help` to list cases. The former `--root` option is rejected.
+
+The 14 cases cover unrequested type errors, module/test discovery, type/lint/style
+and transform errors, assertion/collection failures, persistent failures across
+unrelated edits, invalid configuration, missing imports, deletion/recreation,
+edit storms, and convergence to the latest revision. They check recovery and
+stable service PIDs. A minimal Vite fixture exercises the server adapter's
+compilation lifecycle with real module transforms; Angular-specific compiler
+behavior remains covered by the colocated Angular adapter tests.
+
+The runner stops only its own services on completion or SIGINT/SIGTERM. Successful
+runs remove their temporary project; failures retain it and print its location.
+Reports and an exclusive `run.lock` stay under `.agent/watcher-stress/`.
+After a force kill, inspect the lock's PID and project, use the package CLI's
+`stop` command from that project, and remove only the abandoned project and lock
+after its services have stopped. No app files need restoration.
 
 Vite adapters live in `plugins-vite/`; the server integration is
 [vite-server-plugin.ts](plugins-vite/server/vite-server-plugin.ts), exported
@@ -148,7 +165,7 @@ bun run dev                   # Reuse/start services and follow their output unt
 bun run stop                  # Stop registered services and their launchers
 bun run check -- eslint stylelint
 bun run check -- --json        # JSON Lines for scripts and structured diagnostics
-bun run --cwd packages/watchtower stresstest --root ../../apps/web  # Opt-in regression suite
+bun run --cwd packages/watchtower stresstest  # Self-contained regression suite
 ```
 
 Status defaults to a compact ready-count summary and one line per service, with
@@ -179,15 +196,16 @@ claim that application behavior or layout has been tested.
 The Angular dependency patch normalizes relative and slash-prefixed include globs
 for discovery and add/remove events. Vitest transforms refresh missing compiler
 output before collecting newly added files, rather than relying on a debounced
-filesystem callback. The `add-angular-feature` stress case verifies a new component
-and spec compile without restarting Vite or Vitest and removes the temporary feature.
+filesystem callback. The colocated Angular adapter tests cover compiler discovery
+and add/remove behavior independently of application features.
 
 Background Angular compilations report whole-program errors before acknowledging
 their input revision, including components that have never been requested by a
 browser. JavaScript emission remains lazy. Declaration files and generated
 typecheck shims are excluded from the diagnostic scan. The
-`unrequested-template-error` stress case checks immediate detection, cached errors
-across unrelated edits, and recovery after correcting the template.
+Angular adapter tests cover reporting unrequested template diagnostics. The generic
+stress suite checks whole-project type diagnostics and real Vite transform failures
+without depending on Angular or any consuming application.
 
 Keep one development server. Reuse healthy services and recover only missing or
 unhealthy ones. For AI work, launch watchers in a launch-only subagent; the main

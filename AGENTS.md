@@ -89,9 +89,9 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 
 ## Watcher Stress Tests
 
-- From the workspace root, run `bun run --cwd packages/watchtower stresstest --root ../../apps/web` for all live-watcher regression scenarios, or pass case names to run a subset. Use `--help` to list cases.
-- This opt-in suite requires all five services to be healthy and temporarily modifies the home feature, its tests, the users tests and `tsconfig.json`. Do not edit these files during a run.
-- Backups, reports and the exclusive run lock live in `.agent/watcher-stress/`. SIGINT and SIGTERM request cleanup; allow restoration to finish. After a force kill, restore affected files from the backups before removing `run.lock`.
+- From the workspace root, run `bun run --cwd packages/watchtower stresstest` for all live-watcher regression scenarios, or pass case names to run a subset. Use `--help` to list cases; `--root` is not supported.
+- The suite owns a tiny temporary TypeScript project and five real services on an ephemeral port. It requires no application or running app services and never modifies app files or app service state. Its isolated Vite instance is a test fixture, not a second app development server.
+- Projects, reports and the exclusive run lock live in `packages/watchtower/.agent/watcher-stress/`. SIGINT and SIGTERM stop the test services. Successful runs remove their project; failed runs retain it for diagnosis. After a force kill, inspect the lock's PID and project, stop only that project's services, then remove that project and the stale lock. Never stop app services for stress-test cleanup.
 
 ## Services
 

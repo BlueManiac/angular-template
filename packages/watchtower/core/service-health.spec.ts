@@ -1,11 +1,8 @@
 import { spawn } from 'node:child_process';
-import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clearTimeout, setTimeout } from 'node:timers';
-import { runInNewContext } from 'node:vm';
-import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { snapshotInputs } from './input-revisions';
 
@@ -310,24 +307,4 @@ describe('service status settling', () => {
     expect(result.code).toBe(0);
     expect(result.output).toContain('0 browser clients connected\n  UNKNOWN  no current page observed');
   });
-});
-
-it('rejects HTTP errors when the stress harness checks the final module initializer', async () => {
-  const text = await readFile(new URL('../tests/stresstest.mjs', import.meta.url), 'utf8');
-  const source = ts.createSourceFile('stress.mjs', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const declaration = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'requestHome');
-  if (!declaration) throw new Error('Stress harness requestHome function is missing');
-  const request = runInNewContext(`${declaration.getText(source)}; requestHome`, {
-    ensureRunning: () => undefined,
-    restoring: false,
-    AbortSignal,
-    interruption: new AbortController(),
-    fetch: async () => new Response('compile failed', { status: 500 }),
-    baseUrl: 'http://localhost',
-    home: 'src/home.ts',
-    currentStage: 'convergence-storm',
-    console: { log: () => undefined },
-    assert,
-  }) as (expectedInitializer: number) => Promise<unknown>;
-  await expect(request(53)).rejects.toThrow('expected initializer requires a successful module response');
 });
