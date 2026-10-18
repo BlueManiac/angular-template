@@ -30,7 +30,7 @@ type TestSpecifications = Parameters<NonNullable<Reporter['onTestRunStart']>>[0]
 const reporterClosers: Array<() => void | Promise<void>> = [];
 const registerClose = (close: () => void | Promise<void>) => { reporterClosers.push(close); };
 
-function testContext(modules: readonly TestModule[], dependencies: Record<string, string[]> = {}, setupFiles: string[] = []) {
+function testContext(modules: readonly TestModule[], dependencies: Record<string, string[]> = {}, setupFiles: string[] = [], browser = false) {
   type Node = { file: string; importers: Set<Node> };
   const nodes = new Map<string, Node>();
   const node = (file: string): Node => {
@@ -50,9 +50,17 @@ function testContext(modules: readonly TestModule[], dependencies: Record<string
     name: 'component',
     config: { setupFiles, globalSetup: [] },
     vite: {
-      moduleGraph: { getModulesByFile: (file: string) => nodes.has(file) ? new Set([nodes.get(file)]) : undefined },
+      moduleGraph: { getModulesByFile: (file: string) => !browser && nodes.has(file) ? new Set([nodes.get(file)]) : undefined },
       environments: { ssr: { moduleGraph: { invalidateAll: vi.fn() } } },
     },
+    ...(browser ? { browser: { state: { orchestrators: new Map([['browser-session', {}]]) }, vite: {
+      resolvedUrls: { local: ['http://localhost:63315/'], network: [] },
+      moduleGraph: {
+        getModulesByFile: (file: string) => nodes.has(file) ? new Set([nodes.get(file)]) : undefined,
+        invalidateModule: vi.fn(),
+      },
+      environments: { client: { moduleGraph: { invalidateAll: vi.fn() } } },
+    } } } : {}),
   };
   const specifications = modules.map(module => ({ ...module, project })) as unknown as TestSpecifications;
   const rerunTestSpecifications = vi.fn().mockResolvedValue(undefined);
@@ -167,6 +175,76 @@ describe('test service partial reruns', () => {
     expect(watchServiceChecks).toHaveBeenCalledWith('vitest', expect.any(Function));
     reporter.onTestRunStart();
     await vi.waitFor(() => expect(persistServiceState).toHaveBeenCalledWith('vitest', expect.objectContaining({ status: 'pending' })));
+  });
+
+  it.each(['', '../vitest', 'Browser Tests'])('rejects invalid service identity %j', async serviceName => {
+    const { default: TestServiceReporter } = await import('./reporter');
+    expect(() => new TestServiceReporter({ ...reporterOptions, serviceName })).toThrow('service identifier');
+  });
+
+  it('isolates component and browser results, checks and lifecycle in the same process', async () => {
+    vi.useFakeTimers();
+    const { default: TestServiceReporter } = await import('./reporter');
+    const component = new TestServiceReporter(reporterOptions);
+    const browser = new TestServiceReporter({ ...reporterOptions, serviceName: 'vitest-browser' });
+    const componentModule = testModule('src/home.spec.ts', false, ['passed']);
+    const browserModule = testModule('src/browser.spec.ts', true, ['failed']);
+    const componentContext = testContext([componentModule]);
+    const browserContext = testContext([browserModule]);
+    await component.onInit(componentContext.context);
+    await browser.onInit(browserContext.context);
+    expect(watchServiceChecks).toHaveBeenCalledWith('vitest-browser', expect.any(Function));
+    await browser.onTestRunStart(browserContext.specifications);
+    browser.onTestRunEnd([browserModule], [], 'failed');
+    await component.onTestRunStart(componentContext.specifications);
+    component.onTestRunEnd([componentModule], [], 'passed');
+    await vi.advanceTimersByTimeAsync(0);
+    const latest = (name: string) => vi.mocked(persistServiceState).mock.calls.filter(call => call[0] === name).at(-1)?.[1];
+    expect(latest('vitest')).toMatchObject({ status: 'ready', summary: '1 test (1 passed), 1 file', diagnostics: [] });
+    expect(latest('vitest-browser')).toMatchObject({ status: 'degraded', summary: '1 test (1 failed), 1 file' });
+    await reporterClosers.shift()?.();
+    vi.mocked(persistServiceState).mockClear();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(vi.mocked(persistServiceState).mock.calls.map(call => call[0])).toEqual(['vitest-browser']);
+  });
+
+  it('uses browser dependencies to rerun only the importing browser test without recreating its context', async () => {
+    const { default: TestServiceReporter } = await import('./reporter');
+    const reporter = new TestServiceReporter({ ...reporterOptions, serviceName: 'vitest-browser' });
+    const modules = [testModule('src/home.spec.ts', false), testModule('src/users.spec.ts', false)];
+    const fixture = testContext(modules, { 'src/home.ts': ['src/home.spec.ts'] }, [], true);
+    inputs('revision-0', { 'src/home.ts': '0' });
+    await reporter.onInit(fixture.context);
+    await reporter.onTestRunStart(fixture.specifications);
+    reporter.onTestRunEnd(modules, [], 'passed');
+    inputs('revision-1', { 'src/home.ts': '1' });
+    await vi.mocked(watchServiceChecks).mock.lastCall?.[1]();
+    expect(fixture.rerunTestSpecifications).toHaveBeenCalledWith(fixture.specifications.slice(0, 1));
+    expect(fixture.project.browser?.vite.moduleGraph.invalidateModule).toHaveBeenCalledOnce();
+    expect(fixture.project.browser?.vite.environments.client.moduleGraph.invalidateAll).not.toHaveBeenCalled();
+    expect(fixture.context.onClose).toHaveBeenCalledOnce();
+    await reporter.onTestRunStart(fixture.specifications.slice(0, 1));
+    reporter.onTestRunEnd(modules.slice(0, 1), [], 'passed');
+    await vi.waitFor(() => expect(vi.mocked(persistServiceState).mock.lastCall?.[1]).toMatchObject({
+      status: 'ready', validatedRevision: 'revision-1',
+      server: { url: 'http://localhost:63315/__vitest_test__/?sessionId=browser-session' },
+    }));
+  });
+
+  it('invalidates browser and Node environments for a shared configuration change', async () => {
+    const { default: TestServiceReporter } = await import('./reporter');
+    const reporter = new TestServiceReporter({ ...reporterOptions, serviceName: 'vitest-browser' });
+    const modules = [testModule('src/home.spec.ts', false)];
+    const fixture = testContext(modules, {}, [], true);
+    inputs('revision-0', { 'vitest.config.ts': '0' });
+    await reporter.onInit(fixture.context);
+    await reporter.onTestRunStart(fixture.specifications);
+    reporter.onTestRunEnd(modules, [], 'passed');
+    inputs('revision-1', { 'vitest.config.ts': '1' });
+    await vi.mocked(watchServiceChecks).mock.lastCall?.[1]();
+    expect(fixture.project.vite.environments.ssr.moduleGraph.invalidateAll).toHaveBeenCalledOnce();
+    expect(fixture.project.browser?.vite.environments.client.moduleGraph.invalidateAll).toHaveBeenCalledOnce();
+    expect(fixture.rerunTestSpecifications).toHaveBeenCalledWith(fixture.specifications);
   });
 
   it('closes checks, drains writes and removes heartbeat and signal listeners on reload', async () => {

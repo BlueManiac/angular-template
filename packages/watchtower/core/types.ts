@@ -28,6 +28,7 @@ export type ExternalService = {
   name: string;
   command: string[];
   snapshot: (root: string) => InputSnapshot;
+  autoStart?: boolean;
 };
 
 export type StatusReportContext = {

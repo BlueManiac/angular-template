@@ -25,6 +25,10 @@ async function main(): Promise<void> {
     ...config.plugins.map(plugin => plugin.name),
     ...(config.externalServices ?? []).map(service => service.name),
   ];
+  const defaults = [
+    ...config.plugins.map(plugin => plugin.name),
+    ...(config.externalServices ?? []).filter(service => service.autoStart !== false).map(service => service.name),
+  ];
 
   if (new Set(names).size !== names.length || names.some(name => !/^[a-z][a-z0-9-]*$/.test(name))) {
     throw new Error('Configured service names must be unique service identifiers');
@@ -35,8 +39,9 @@ async function main(): Promise<void> {
   }
 
   if (command === 'status' || command === 'check') {
+    const selected = args.length > 0 ? args : defaults;
     if (command === 'check') {
-      await ensureWatching(names, cliFile);
+      await ensureWatching(selected, cliFile, names);
     }
 
     const revisions = new Map(
@@ -46,7 +51,7 @@ async function main(): Promise<void> {
       ]),
     );
 
-    await reportServices(args.length > 0 ? args : names, revisions, json, config.statusReporters);
+    await reportServices(selected, revisions, json, config.statusReporters);
   } else if (command === 'stop') {
     if (args.length > 0) {
       throw new Error('stop shuts down all configured services');
@@ -68,7 +73,7 @@ async function main(): Promise<void> {
       throw new Error('up starts all configured services; use watch for individual plugins');
     }
 
-    const selected = command === 'start' ? args : names;
+    const selected = command === 'start' && args.length > 0 ? args : defaults;
 
     await launchServices(config, selected, cliFile, command === 'up');
   } else {

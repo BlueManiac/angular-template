@@ -14,4 +14,18 @@ describe('HomePage in a browser', () => {
     expect(screen.getByRole('heading', { name: '1 local edits' })).toBeTruthy();
     expect(screen.getByText('Doubled value: 2')).toBeTruthy();
   });
+
+  it('keeps keyboard focus on the increment button after activation', async () => {
+    render(HomePage);
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: 'Increment' });
+
+    await user.tab();
+    expect(document.activeElement).toBe(button);
+
+    await user.keyboard('{Enter}');
+
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByRole('heading', { name: '1 local edits' })).toBeTruthy();
+  });
 });

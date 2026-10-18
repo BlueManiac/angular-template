@@ -45,8 +45,9 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 
 - Normal component tests use happy-dom and live beside their feature.
 - Watchtower package tests use its Node-only `unit` project; application tests use the Angular `component` project. Typecheck app and tooling with their separate TypeScript configurations.
-- Use Browser Mode only for behavior that depends on a real browser and is not reliably covered by happy-dom, such as focus or keyboard interactions, layout-sensitive DOM behavior, navigation, browser APIs, or browser-only libraries.
-- Do not run Browser Mode for unit or component changes that happy-dom covers.
+- Browser tests cost more to write and run; use them only when happy-dom cannot reliably verify the behavior: layout/scrolling, native focus and keyboard behavior, real navigation, or browser-only APIs and libraries.
+- Keep business logic, state changes, ordinary clicks, and rendered-content assertions in unit/component tests. Do not duplicate that coverage in Browser Mode; test only the browser-dependent interaction there.
+- When browser coverage is needed, use `bun run check vitest-browser` to start or reuse its persistent watcher instead of repeated one-shot browser runs. It opens the runner in your default browser; leave that session open for automatic reruns.
 - Broaden to the full test suite only for shared test configuration, shared infrastructure, or cross-feature changes.
 - Do not add tests for trivial route re-exports.
 

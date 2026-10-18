@@ -70,7 +70,35 @@ Plugin identifiers match runtime directories: `vite` for the server
 adapter and `vite-client` for the optional browser adapter.
 
 Vitest's reporter registers the `vitest` service and publishes its state and
-check requests under `.watchtower/vitest/`.
+check requests under `.watchtower/vitest/`. Pass `serviceName` to register an
+independent test service, such as `vitest-browser`; each reporter owns its results,
+input revisions, heartbeat, and check subscription.
+
+## Persistent Browser Tests
+
+The template configures `vitest-browser` as an opt-in external service. From the
+repository root, run:
+
+```sh
+bun run check vitest-browser
+```
+
+The first check starts `test:browser:watch` and opens the runner in your default
+browser. The service also reports the runner URL for inspection. Keep
+that browser session open: Vitest watches dependencies and reruns affected tests
+without launching another test process or browser window. Repeating the check
+reuses the live service and waits for current results, with failures and test
+counts reported separately from component tests. No app development server is
+needed. One-shot `test:browser` remains available for CI.
+
+An external service with `autoStart: false` is excluded from default `check`,
+`status`, and `up` startup/reporting. Select it explicitly to validate it; selected
+checks start only the requested services. Default app validation remains the five
+standard services and does not start browser tests. Once started, the browser
+watcher continues reacting to edits independently of those default checks.
+`stop` and Ctrl+C in foreground `up` stop all configured services, including
+opt-in services. For another consuming project, declare its browser-watch command,
+input snapshot, and a reporter with the matching `serviceName`.
 
 ## Browser Observations
 

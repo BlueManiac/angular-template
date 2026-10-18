@@ -297,6 +297,67 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
   }
 }, 20000);
 
+it('starts opt-in external services only when selected, reuses them and stops them with foreground services', async () => {
+  await mkdir('.agent', { recursive: true });
+  const directory = await mkdtemp(resolve('.agent/watchtower-opt-in-spec-'));
+  await mkdir(resolve(directory, 'src'));
+  const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
+  const inputsUrl = new URL('./input-revisions.ts', import.meta.url).href;
+  const stateUrl = new URL('./service-storage.ts', import.meta.url).href;
+  const external = `import { appendFileSync } from 'node:fs';
+import { persistServiceState } from '${stateUrl}';
+import { snapshotInputs } from '${inputsUrl}';
+appendFileSync('optional-starts.log', process.pid + '\\n');
+const now = new Date().toISOString();
+await persistServiceState('optional', { status: 'ready', updatedAt: now,
+validatedRevision: snapshotInputs(${JSON.stringify(fixtureInputs)}).revision,
+server: { pid: process.pid, heartbeatAt: now }, diagnostics: [] });
+setInterval(() => {}, 1000);
+process.once('SIGTERM', () => process.exit(0));`;
+  await writeFile(resolve(directory, 'watchtower.config.ts'), `import { snapshotInputs } from '${inputsUrl}';
+const snapshot = root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root);
+export default {
+plugins: [{ name: 'probe', snapshot, check: () => ({ diagnostics: [] }) }],
+externalServices: [{ name: 'optional', autoStart: false, snapshot, command: ${JSON.stringify(['bun', '--eval', external])} }],
+};`);
+  const execute = promisify(execFile);
+  let foreground: ReturnType<typeof spawn> | undefined;
+  let exited: Promise<unknown> | undefined;
+  try {
+    const records = (stdout: string) => stdout.trim().split('\n').map(line => {
+      const record = JSON.parse(line) as { service: string; pid: number };
+      return { service: record.service, pid: record.pid };
+    });
+    const initial = records((await execute('bun', [cli, 'check', '--json'], { cwd: directory })).stdout);
+    expect(initial.map(record => record.service)).toEqual(['probe']);
+    await expect(readFile(resolve(directory, 'optional-starts.log'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await writeFile(resolve(directory, '.watchtower/launcher.log'), 'existing-service-output\n');
+    foreground = spawn('bun', [cli, 'up'], { cwd: directory, stdio: 'ignore' });
+    exited = new Promise<void>((resolveExit, reject) => {
+      foreground?.once('error', reject);
+      foreground?.once('exit', () => resolveExit());
+    });
+    const selected = await Promise.all([
+      execute('bun', [cli, 'check', 'optional', '--json'], { cwd: directory }),
+      execute('bun', [cli, 'check', 'optional', '--json'], { cwd: directory }),
+    ]);
+    const optional = records(selected[0]!.stdout);
+    expect(optional.map(record => record.service)).toEqual(['optional']);
+    expect(records(selected[1]!.stdout)).toEqual(optional);
+    expect((await readFile(resolve(directory, 'optional-starts.log'), 'utf8')).trim().split('\n')).toEqual([String(optional[0]!.pid)]);
+    expect(await readFile(resolve(directory, '.watchtower/launcher.log'), 'utf8')).toContain('existing-service-output');
+    expect(records((await execute('bun', [cli, 'check', '--json'], { cwd: directory })).stdout)).toEqual(initial);
+    foreground.kill('SIGINT');
+    await exited;
+    for (const { pid } of [...initial, ...optional]) expect(() => process.kill(pid, 0)).toThrow();
+  } finally {
+    await execute('bun', [cli, 'stop'], { cwd: directory });
+    if (foreground && foreground.exitCode === null && foreground.signalCode === null) foreground.kill('SIGTERM');
+    await exited;
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 20000);
+
 it('coordinates foreground and background startup and recovers a dead startup lock', async () => {
   await mkdir('.agent', { recursive: true });
   const directory = await mkdtemp(resolve('.agent/watchtower-auto-spec-'));

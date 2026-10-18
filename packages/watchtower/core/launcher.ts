@@ -55,13 +55,13 @@ async function waitForServices(names: string[], deadline: number, failed: () => 
   }
 }
 
-export async function ensureWatching(names: string[], cliFile: string): Promise<void> {
+export async function ensureWatching(names: string[], cliFile: string, allNames = names): Promise<void> {
   if ((await missingServices(names)).length === 0) return;
   await withStartupLock(async (deadline) => {
     const missing = await missingServices(names);
     if (missing.length === 0) return;
     const logFile = resolve('.watchtower/launcher.log');
-    if (missing.length === names.length) await writeFile(logFile, '');
+    if ((await missingServices(allNames)).length === allNames.length) await writeFile(logFile, '');
     const output = openSync(logFile, 'a');
     const child = spawn('bun', [cliFile, 'start', ...missing], {
       detached: true,
@@ -193,7 +193,7 @@ function spawnServices(config: WatchtowerConfig, selected: string[], cliFile: st
   });
 }
 
-async function followServices(names: string[], cliFile: string): Promise<void> {
+async function followServices(names: string[], cliFile: string, stopNames: string[]): Promise<void> {
   let stopping = false;
   const stop = () => { stopping = true; };
   process.on('SIGINT', stop);
@@ -202,7 +202,7 @@ async function followServices(names: string[], cliFile: string): Promise<void> {
     const missing = await missingServices(names);
     const reused = names.filter(name => !missing.includes(name));
     if (reused.length > 0) console.log(`Watchtower: reusing ${reused.join(', ')}`);
-    await ensureWatching(names, cliFile);
+    await ensureWatching(names, cliFile, stopNames);
     await mkdir('.watchtower', { recursive: true });
     const log = await open(resolve('.watchtower/launcher.log'), 'a+');
     try {
@@ -233,7 +233,7 @@ async function followServices(names: string[], cliFile: string): Promise<void> {
     if (!stopping) throw error;
   } finally {
     try {
-      if (stopping) await stopWatching(names);
+      if (stopping) await stopWatching(stopNames);
     } finally {
       process.removeListener('SIGINT', stop);
       process.removeListener('SIGTERM', stop);
@@ -243,7 +243,10 @@ async function followServices(names: string[], cliFile: string): Promise<void> {
 
 export async function launchServices(config: WatchtowerConfig, selected: string[], cliFile: string, reuseLive = false): Promise<void> {
   if (reuseLive) {
-    await followServices(selected, cliFile);
+    await followServices(selected, cliFile, [
+      ...config.plugins.map(plugin => plugin.name),
+      ...(config.externalServices ?? []).map(service => service.name),
+    ]);
     return;
   }
   let children: ReturnType<typeof spawnServices> = [];

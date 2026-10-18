@@ -14,7 +14,7 @@
     "test": "vitest run --project component",
     "test:watch": "vitest --project component --watch",
     "test:browser": "vitest run --config vitest.browser.config.ts",
-    "test:browser:watch": "vitest --config vitest.browser.config.ts",
+    "test:browser:watch": "vitest --config vitest.browser.config.ts --watch",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:sql": "bun src/infrastructure/db/local-sql.ts file:local.db",

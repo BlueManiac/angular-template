@@ -5,6 +5,7 @@ import { typecheckPlugin } from '@angular-template/watchtower/plugins/typecheck'
 import { reportBrowserObservations } from '@angular-template/watchtower/vite/browser-status';
 import { viteInputSnapshot } from './vite.config';
 import { testInputSnapshot } from './vitest.config';
+import { browserTestInputSnapshot } from './vitest.browser.config';
 
 const toolingFiles = [
   'watchtower.config.ts',
@@ -71,6 +72,7 @@ export default defineConfig({
   externalServices: [
     { name: 'vite', command: ['bun', 'run', 'dev'], snapshot: viteInputSnapshot },
     { name: 'vitest', command: ['bun', 'run', 'test:watch'], snapshot: testInputSnapshot },
+    { name: 'vitest-browser', command: ['bun', 'run', 'test:browser:watch'], snapshot: browserTestInputSnapshot, autoStart: false },
   ],
   debounceMs: 150,
 });
