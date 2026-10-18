@@ -4,7 +4,7 @@ import TestServiceReporter from '@angular-template/watchtower/vitest';
 import { snapshotInputs, type InputDefinition } from '@angular-template/watchtower';
 
 export const vitestInputs: InputDefinition = {
-  directories: ['src', 'packages/watchtower'],
+  directories: ['src'],
   files: [
     'package.json',
     'eslint.config.mjs',
@@ -30,8 +30,6 @@ export const vitestTsconfigs = [
   'tsconfig.app.json',
   'tsconfig.spec.json',
   'tsconfig.watchtower.json',
-  'packages/watchtower/tsconfig.json',
-  'packages/watchtower/tsconfig.spec.json',
 ];
 export const testInputSnapshot = (root = process.cwd()) => snapshotInputs(vitestInputs, root);
 
@@ -49,8 +47,8 @@ export default defineConfig({
         test: {
           name: 'unit',
           environment: 'node',
-          include: ['packages/watchtower/**/*.spec.ts', 'watchtower.config.spec.ts'],
-          typecheck: { tsconfig: 'packages/watchtower/tsconfig.spec.json' },
+          include: ['watchtower.config.spec.ts'],
+          typecheck: { tsconfig: 'tsconfig.watchtower.json' },
         },
       },
       {

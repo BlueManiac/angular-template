@@ -43,13 +43,4 @@ export default defineConfig([
       }] }],
     },
   },
-  {
-    files: ['packages/watchtower/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: [{
-        group: ['**/src', '**/src/**'],
-        message: 'Watchtower must not import application source.',
-      }] }],
-    },
-  },
 ]);

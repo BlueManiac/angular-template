@@ -9,17 +9,6 @@ import { testInputSnapshot } from './vitest.config';
 const toolingFiles = [
   'watchtower.config.ts',
   'package.json',
-  'packages/watchtower/package.json',
-  'packages/watchtower/tsconfig.json',
-  'packages/watchtower/tsconfig.spec.json',
-  'packages/watchtower/core/input-revisions.ts',
-  'packages/watchtower/core/service-storage.ts',
-  'packages/watchtower/index.ts',
-  'packages/watchtower/core/types.ts',
-  'packages/watchtower/core/runner.ts',
-  'packages/watchtower/core/launcher.ts',
-  'packages/watchtower/cli.ts',
-  'packages/watchtower/core/service-health.ts',
 ];
 
 export default defineConfig({
@@ -29,14 +18,11 @@ export default defineConfig({
       tsconfig: [
         'tsconfig.json',
         'tsconfig.watchtower.json',
-        'packages/watchtower/tsconfig.json',
-        'packages/watchtower/tsconfig.spec.json',
       ],
       inputs: {
-        directories: ['src', 'packages/watchtower'],
+        directories: ['src'],
         files: [
           ...toolingFiles,
-          'packages/watchtower/plugins/typecheck.ts',
           'tsconfig.json',
           'tsconfig.app.json',
           'tsconfig.spec.json',
@@ -51,11 +37,9 @@ export default defineConfig({
     }),
     eslintPlugin({
       inputs: {
-        directories: ['src', 'packages/watchtower', 'scripts'],
+        directories: ['src'],
         files: [
           ...toolingFiles,
-          'packages/watchtower/plugins/eslint.ts',
-          'packages/watchtower/eslint.config.mjs',
           'package.json',
           'eslint.config.mjs',
           'tsconfig.json',

@@ -12,10 +12,10 @@ Watchtower is the private Bun workspace package `@angular-template/watchtower`.
 It lives under `packages/watchtower/` in the application workspace.
 Its [manifest](package.json) owns its runtime dependencies, public exports, CLI
 binaries, and development commands. The application references it with
-`"@angular-template/watchtower": "workspace:*"` in the root manifest. Run
+`"@angular-template/watchtower": "workspace:*"` in the [web app manifest](../../apps/web/package.json). Run
 `bun install` from the workspace root to link the package and its binaries.
 
-Root configuration consumes package exports rather than relative implementation
+App-local configuration consumes package exports rather than relative implementation
 paths:
 
 ```ts
@@ -39,10 +39,10 @@ regressions use the development dependency and patch declared in this manifest;
 Bun workspaces also register that patch in the root manifest.
 
 The stress CLI is intentionally a template integration harness: invoke
-`watchtower-stresstest` from the consuming template's root. It uses the caller's
+`watchtower-stresstest` from the consuming app's root (`apps/web/`). It uses the caller's
 working directory, never the installed package's parent directory. The
 `stresstest` script belongs only to this package; from the workspace root use
-`bun run --cwd packages/watchtower stresstest --root ../..`. Add case names to
+`bun run --cwd packages/watchtower stresstest --root ../../apps/web`. Add case names to
 select a subset, or `--help` to list cases.
 
 Vite adapters live in `plugins-vite/`; the server integration is
@@ -59,13 +59,13 @@ check requests under `.watchtower/vitest/`.
 The optional [vite-client-plugin.ts](plugins-vite/client/vite-client-plugin.ts)
 exports `watchtowerClientPlugin(accepts)`. Add it to Vite's serve-only plugins independently
 of `watchtowerServerPlugin`. It injects and transpiles a browser observer without
-adding tooling files to the application compiler. The root Vite config enables it
+adding tooling files to the application compiler. The app's Vite config enables it
 for development only; production has no observer injection.
 
 The adapter's [browser-status.ts](plugins-vite/client/browser-status.ts) exports
 `reportBrowserObservations`. Register it in `watchtower.config.ts` with
 `statusReporters: [reportBrowserObservations]` to include browser output in readable
-`ensure` and `status` results. The root config does this independently of Vite's
+`ensure` and `status` results. The app config does this independently of Vite's
 observer injection. Core invokes configured reporters with the project root and
 generic service names/PIDs; it has no browser-state path, schema, or plugin imports.
 With no reporters configured, output includes only required services. Reporters
@@ -119,23 +119,25 @@ Runtime output stays in `.watchtower/`; temporary test artifacts stay in `.agent
 
 All validation infrastructure, protocol helpers, reporters, patches, and Vite
 adapters live here, not in `src/`. Neither application modules nor Watchtower
-modules import the other; ESLint enforces both directions. Root Vite, Vitest,
+modules import the other; ESLint enforces both directions. App-local Vite, Vitest,
 package, and Watchtower configuration files own integration. The development-only
 client observer is served by the Vite adapter, not imported by application code.
 
-The root `tsconfig.json` checks the app and its database config;
-`tsconfig.watchtower.json` checks root tool integrations. The package's own
-configurations check Watchtower and its tests independently. One registered
-typecheck plugin aggregates these programs. Application-specific integration
-assertions live in the root `watchtower.config.spec.ts`, not in package tests.
-Watchtower tests run in the Node-only `unit` project without Angular app
-setup; application tests run in the separate happy-dom `component` project.
+The app's `tsconfig.json` checks the app and its database config;
+`tsconfig.watchtower.json` checks app-local tool integrations. Its registered
+typecheck plugin aggregates these app programs, not the package's programs.
+The package's own configurations check Watchtower and its tests independently.
+Application-specific integration assertions live in the app's
+`watchtower.config.spec.ts`, not in package tests. Package tests use its own
+Node-only `unit` project. The app has separate Node-only `unit` integration tests
+and happy-dom `component` tests. Run validation commands in each owning workspace;
+the root exposes only the all-apps build and web Watchtower lifecycle commands.
 Vite watch subscriptions ignore `.agent/` fixtures and `.watchtower/` runtime
 files to avoid tool-test reloads and state-write feedback loops.
 
 ## Usage
 
-From the project root:
+From the workspace root, app commands forward to `apps/web/`:
 
 ```sh
 bun run watchtower             # Start missing services, then report status
@@ -143,7 +145,7 @@ bun run watchtower:watch       # Reuse live services; start missing ones in fore
 bun run watchtower:stop        # Stop registered services and their launchers
 bun run watchtower -- eslint stylelint
 bun run watchtower -- --json   # JSON Lines for scripts and structured diagnostics
-bun run --cwd packages/watchtower stresstest --root ../..  # Opt-in regression suite
+bun run --cwd packages/watchtower stresstest --root ../../apps/web  # Opt-in regression suite
 ```
 
 Status defaults to a compact ready-count summary and one line per service, with
@@ -227,7 +229,7 @@ down only the child process groups it started, leaving reused services running.
 
 ## Configuration And Plugins
 
-Edit [watchtower.config.ts](../../watchtower.config.ts), using the typed
+Edit [watchtower.config.ts](../../apps/web/watchtower.config.ts), using the typed
 `defineConfig` export from [index.ts](index.ts).
 `plugins` selects standalone checks; `externalServices` supplies named commands
 and their input snapshots. `debounceMs`, `heartbeatMs`, and additional `ignore` paths configure the

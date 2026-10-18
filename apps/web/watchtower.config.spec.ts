@@ -13,15 +13,14 @@ it('isolates application revisions from unrelated tooling and test inputs', asyn
   expect(stylelint).toBeDefined();
   expect(config.plugins.find(plugin => plugin.name === 'typecheck')?.accepts?.('vitest.browser.config.ts')).toBe(true);
   expect(vitestTsconfigs).toContain('tsconfig.watchtower.json');
-  expect(vitestTsconfigs).toContain('packages/watchtower/tsconfig.json');
-  expect(vitestTsconfigs).toContain('packages/watchtower/tsconfig.spec.json');
-  for (const file of ['src/main.ts', 'src/styles.css', 'public/icon.svg', 'index.html', 'packages/watchtower/plugins-vite/client/dev-client-observer.ts']) {
+  expect(vitestTsconfigs).not.toContain('../../packages/watchtower/tsconfig.json');
+  for (const file of ['src/main.ts', 'src/styles.css', 'public/icon.svg', 'index.html']) {
     expect(inputMatches(viteInputs, file), file).toBe(true);
   }
   for (const file of ['src/home.spec.ts', 'packages/watchtower/plugins-vite/client/vite-client-plugin.spec.ts', 'packages/watchtower/plugins/eslint.ts', 'packages/watchtower/core/runner.ts', 'watchtower.config.ts', '.watchtower/vite-server/service.json']) {
     expect(inputMatches(viteInputs, file), file).toBe(false);
   }
-  expect(inputMatches(vitestInputs, 'packages/watchtower/core/runner.spec.ts')).toBe(true);
+  expect(inputMatches(vitestInputs, '../../packages/watchtower/core/runner.spec.ts')).toBe(false);
   expect(inputMatches(vitestInputs, 'stylelint.config.json')).toBe(true);
   expect(inputMatches(vitestInputs, 'src/home.browser.spec.ts')).toBe(false);
   expect(inputMatches(vitestInputs, 'packages/watchtower/README.md')).toBe(false);
@@ -50,20 +49,25 @@ it('rejects relative and package imports between application source and Watchtow
 import { ESLint } from 'eslint';
 const eslint = new ESLint();
 const cases = [
-  ['src/boundary-probe.ts', "import '../packages/watchtower';"],
+  ['src/boundary-probe.ts', "import '../../../packages/watchtower';"],
   ['src/boundary-probe.ts', "import '@angular-template/watchtower';"],
   ['src/boundary-probe.ts', "import '@angular-template/watchtower/vite/client';"],
-  ['packages/watchtower/boundary-probe.ts', "import '../../src/main';"],
   ['src/boundary-probe.ts', "import './shared/button.component';"],
-  ['packages/watchtower/boundary-probe.ts', "import './core/input-revisions';"],
 ];
 const results = await Promise.all(cases.map(async ([filePath, code]) =>
   (await eslint.lintText(code, { filePath })).flatMap(result => result.messages.map(message => message.ruleId))));
 console.log(JSON.stringify(results));
 `]);
   const results = JSON.parse(stdout) as string[][];
-  for (const result of results.slice(0, 4)) expect(result).toContain('no-restricted-imports');
-  for (const result of results.slice(4)) expect(result).not.toContain('no-restricted-imports');
+  for (const result of results.slice(0, 3)) expect(result).toContain('no-restricted-imports');
+  expect(results[3]).not.toContain('no-restricted-imports');
+  const { stdout: packageResults } = await promisify(execFile)('bun', ['--eval', `
+import { ESLint } from 'eslint';
+const eslint = new ESLint();
+const results = await eslint.lintText("import '../../apps/web/src/main';", { filePath: 'boundary-probe.ts' });
+console.log(JSON.stringify(results.flatMap(result => result.messages.map(message => message.ruleId))));
+`], { cwd: new URL('../../packages/watchtower/', import.meta.url) });
+  expect(JSON.parse(packageResults)).toContain('no-restricted-imports');
 });
 
 it('requires component color tokens while allowing literal theme definitions', async () => {
@@ -84,7 +88,7 @@ it('requires component color tokens while allowing literal theme definitions', a
 });
 
 it('consumes every public workspace export through Node without a TypeScript bundler', async () => {
-  const manifest = JSON.parse(await readFile(new URL('./packages/watchtower/package.json', import.meta.url), 'utf8')) as {
+  const manifest = JSON.parse(await readFile(new URL('../../packages/watchtower/package.json', import.meta.url), 'utf8')) as {
     name: string;
     exports: Record<string, string>;
   };
