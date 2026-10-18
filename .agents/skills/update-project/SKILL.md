@@ -83,18 +83,21 @@ business rules, deployment requirements, database history, and data.
 - Record passing checks, pre-existing failures, and blocked checks separately.
   Do not claim a healthy baseline when validation could not run.
 
-## 3. Ask for migration decisions after baseline validation
+## 3. Resolve specific migration decisions
 
 Present a concise migration summary: source revision, detected target baseline,
 validation results, proposed updates, behavior changes, and conflicts.
 
-Use the question tool, one question at a time, with concrete choices and a
-recommended option. Ask the user to approve the migration scope after seeing
-the baseline results. Ask additional questions only for consequential choices,
-such as customized-file conflicts, deployment/runtime compatibility, adopting a
-workspace restructure, or database schema changes. Explain the tradeoffs.
+The update request authorizes applying all applicable template updates while
+retaining target behavior. Do not ask whether to start the migration or request
+blanket approval of its scope. Proceed when there are no unresolved decisions.
 
-Prefer applying all applicable template updates while retaining target behavior.
+Ask only specific questions needed to resolve consequential choices, such as
+customized-file conflicts, deployment/runtime compatibility, a workspace
+restructure that changes runtime contracts, or database schema changes. Use the
+question tool, one question at a time, with concrete choices and a recommended
+option. Explain the tradeoffs.
+
 Do not silently omit a difficult update or choose between incompatible behaviors.
 If the user defers an update, record it explicitly as deferred, not completed.
 If baseline validation is blocked, ask whether to resolve the blocker first or
