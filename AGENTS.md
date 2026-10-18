@@ -6,7 +6,8 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 
 - `apps/web/` owns the Angular application, dependencies, database, migrations, and app-local tool configuration.
 - `packages/watchtower/` is an independent tooling package with its own validation commands.
-- Root scripts expose only `build` and the three Watchtower lifecycle commands. `build` runs every app workspace's build script; Watchtower commands forward to `apps/web/`. App builds use workspace-root `dist/<app>/`; web client, SSR, and Nitro outputs always go under `dist/web/`, including direct app builds. Run all other commands in their owning workspace, for example `bun run --cwd apps/web db:sql` or `bun run --cwd packages/watchtower test`.
+- Root scripts expose only `build`, `check`, `dev`, and `stop`. `build` runs every app workspace's build script; `check`, `dev`, and `stop` forward to Watchtower in `apps/web/`. App builds use workspace-root `dist/<app>/`; web client, SSR, and Nitro outputs always go under `dist/web/`, including direct app builds. Run all other commands in their owning workspace, for example `bun run --cwd apps/web db:sql` or `bun run --cwd packages/watchtower test`.
+- Run commands below from the repository root unless another working directory is explicitly stated. Root `bun run check`, `bun run dev`, and `bun run stop` correspond to `bun run --cwd apps/web watchtower`, `bun run --cwd apps/web watchtower:watch`, and `bun run --cwd apps/web watchtower:stop`. There is no root `watchtower` script.
 - Unless explicitly workspace-relative, paths below such as `src/`, `drizzle/`, `.watchtower/`, and `.agent/` are relative to `apps/web/`.
 - App Watchtower services validate the app only. Validate package changes from `packages/watchtower/` with its own commands; the app watchers do not certify package health.
 
@@ -58,8 +59,8 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 - Keep `src/infrastructure/db/client.ts` schema-agnostic; do not manually register feature schemas there.
 - Prefer standard Drizzle query-builder APIs with feature-local schema imports.
 - Keep all migrations in the central append-only `drizzle/` history.
-- After schema changes, run `bun run db:generate`, inspect SQL, then run `bun run db:migrate`.
-- Use `bun run db:sql -- "SELECT * FROM users"` for ad hoc queries against local `local.db`; pass bound parameters as a JSON array.
+- After schema changes, run `bun run --cwd apps/web db:generate`, inspect SQL, then run `bun run --cwd apps/web db:migrate`.
+- Use `bun run --cwd apps/web db:sql -- "SELECT * FROM users"` for ad hoc queries against local `local.db`; pass bound parameters as a JSON array.
 - Never rewrite an applied migration to represent a new schema change.
 
 ## Definition Of Done
@@ -73,15 +74,15 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 
 ## Runtime Validation
 
-- Use `bun run watchtower` as the first validation step after an edit. It starts missing configured services in the background, reuses live ones, waits for current results, and prints diagnostics directly for unhealthy services; read `diagnosticMessages` before inspecting files.
-- Use the registered typecheck, test, ESLint, and Stylelint watchers for routine validation; do not run `bun run typecheck`, `bun run test`, `bun run lint`, or `bun run stylelint` as one-shot substitutes when their watchers are healthy.
+- Use `bun run check` from the repository root as the first validation step after an app edit. It starts missing configured services in the background, reuses live ones, waits for current results, and prints diagnostics directly for unhealthy services; read `diagnosticMessages` before inspecting files. Validate Watchtower package edits with its own commands, not app services.
+- Use the registered typecheck, test, ESLint, and Stylelint watchers for routine app validation; do not run app-local `typecheck`, `test`, `lint`, or `stylelint` scripts as one-shot substitutes when their watchers are healthy.
 - Use a dedicated subagent only to launch long-running watcher processes asynchronously and return immediately with the terminal ID or launch error. The subagent must not run status checks, poll service state, or wait for readiness.
-- The main agent owns service-state inspection and all status checks, including `bun run watchtower`; its automatic startup is part of that command. Continue other work after a manual launch subagent returns; check watcher health from the main agent when validation is needed.
+- The main agent owns service-state inspection and all status checks, including root `bun run check`; its automatic startup is part of that command. Continue other work after a manual launch subagent returns; check watcher health from the main agent when validation is needed.
 - Configure Watchtower plugins and external commands in `watchtower.config.ts`. Vite's plugin and Vitest's reporter remain separate tool integrations.
-- Use `bun run watchtower:watch` for foreground output. It reuses live services and starts only missing services through the same background launcher and startup lock as `bun run watchtower`, then follows `.watchtower/launcher.log`. It stays attached even when all services are reused; Ctrl+C stops all configured services, including reused ones. Normally use `bun run watchtower` to recover missing services automatically; manual subset recovery from `apps/web/` uses `bun --watch node_modules/.bin/watchtower watch <names...>`. Never start a second live service.
+- Use root `bun run dev` for foreground output. It reuses live services and starts only missing services through the same background launcher and startup lock as `bun run check`, then follows `.watchtower/launcher.log`. It stays attached even when all services are reused; Ctrl+C stops all configured services, including reused ones. Normally use `bun run check` to recover missing services automatically; manual subset recovery from `apps/web/` uses `bun --watch node_modules/.bin/watchtower watch <names...>`. Never start a second live service.
 - Watchtower shares one native source subscription and scheduling lifecycle. Bun runtime watch mode reloads its config and imported infrastructure; ordinary source edits use incremental plugin checks. Services with the same PID share a process: restart that PID once, not each service, and leave Vite/Vitest running. The launcher leaves external peers running when a child exits; stopping it intentionally shuts down remaining children.
-- Use `bun run watchtower:stop` to stop all configured services and their registered launchers, whether started in the foreground or background. It serializes against startup, stops shared PIDs once, and escalates after a bounded graceful shutdown. It retains diagnostic state and logs.
-- For an explicitly requested full service reset, inspect the registered service states, run `bun run watchtower:stop`, then start `bun run watchtower:watch`.
+- Use root `bun run stop` to stop all configured services and their registered launchers, whether started in the foreground or background. It serializes against startup, stops shared PIDs once, and escalates after a bounded graceful shutdown. It retains diagnostic state and logs.
+- For an explicitly requested full service reset, inspect the registered service states, run `bun run stop`, then start `bun run dev`.
 - A healthy status result means all five services are available and `ready`.
 - If a service is degraded, fix its reported diagnostics. For missing, stale, or failed services, inspect ownership in its `stateFile` before recovery; the runner rejects duplicate live services. If recovery is blocked, report blocked validation instead of switching to one-shot checks. Do not treat Vite's on-demand compilation result as project-wide validation.
 - Run the full production build once as final validation only when the change affects server code or the production build path. Otherwise, healthy incremental services are sufficient.
@@ -101,7 +102,7 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 ### Development Server
 
 - Never run more than one development server. Default to the user-managed service; start an agent-managed service with `AGENT_DEV_SERVER=1` only when no recorded service is live.
-- Both `bun run watchtower:watch` and `bun run watchtower` reuse the registered development server and start it only when missing through the shared background launcher. They can run in either order without duplicating live services; `watchtower:watch` stays attached to the launcher output.
+- Both root `bun run dev` and `bun run check` reuse the registered development server and start it only when missing through the shared background launcher. They can run in either order without duplicating live services; `dev` stays attached to the launcher output.
 - Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state. Watchtower does not expose an HTTP restart endpoint.
 - Do not run builds or start another server while the recorded service is `ready` or `degraded`.
 
