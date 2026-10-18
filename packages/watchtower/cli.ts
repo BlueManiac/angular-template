@@ -13,7 +13,7 @@ async function main(): Promise<void> {
   const command = args.shift() ?? 'watch';
   const json = args.includes('--json');
   if (json) {
-    if (command !== 'status' && command !== 'ensure') throw new Error('--json is supported by status and ensure only');
+    if (command !== 'status' && command !== 'check') throw new Error('--json is supported by status and check only');
     args.splice(args.indexOf('--json'), 1);
   }
 
@@ -34,8 +34,8 @@ async function main(): Promise<void> {
     throw new Error(`Unknown services: ${args.filter(name => !names.includes(name)).join(', ')}`);
   }
 
-  if (command === 'status' || command === 'ensure') {
-    if (command === 'ensure') {
+  if (command === 'status' || command === 'check') {
+    if (command === 'check') {
       await ensureWatching(names, cliFile);
     }
 
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
 
     await launchServices(config, selected, cliFile, command === 'up');
   } else {
-    throw new Error('Usage: watchtower <ensure|up|watch|status|stop> [service...] [--json]');
+    throw new Error('Usage: watchtower <check|up|watch|status|stop> [service...] [--json]');
   }
 }
 

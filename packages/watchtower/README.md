@@ -65,7 +65,7 @@ for development only; production has no observer injection.
 The adapter's [browser-status.ts](plugins-vite/client/browser-status.ts) exports
 `reportBrowserObservations`. Register it in `watchtower.config.ts` with
 `statusReporters: [reportBrowserObservations]` to include browser output in readable
-`ensure` and `status` results. The app config does this independently of Vite's
+`check` and `status` results. The app config does this independently of Vite's
 observer injection. Core invokes configured reporters with the project root and
 generic service names/PIDs; it has no browser-state path, schema, or plugin imports.
 With no reporters configured, output includes only required services. Reporters
@@ -93,7 +93,7 @@ Check the state PID and heartbeat before trusting saved observations. No browser
 means `unknown`, not healthy. Page sampling is not framework readiness, whole-app
 coverage, or certification of an application revision. This file never affects
 `vite-server` or becomes a sixth required service: `watchtower` still requires
-only the existing five services. Readable `ensure` and `status` output includes
+only the existing five services. Readable `check` and `status` output includes
 the current observed routes and captured issue details separately from service health.
 Missing, malformed, expired, invalidated, or dead-server observations report `unknown`;
 when the Vite service is included, the browser publisher must match its PID.
@@ -114,6 +114,8 @@ Node.js types. [`tsconfig.spec.json`](tsconfig.spec.json) adds its colocated tes
 - `tests/`: the opt-in live-watcher stress harness. Node specs live beside their owning modules.
 
 Runtime output stays in `.watchtower/`; temporary test artifacts stay in `.agent/`.
+Standalone checks print their initial status once. Subsequent successful checks
+are quiet; unhealthy statuses, diagnostics, and warnings remain visible.
 
 ## Application Boundary
 
@@ -127,10 +129,10 @@ The app's `tsconfig.json` checks the app and its database config;
 `tsconfig.watchtower.json` checks app-local tool integrations. Its registered
 typecheck plugin aggregates these app programs, not the package's programs.
 The package's own configurations check Watchtower and its tests independently.
-Application-specific integration assertions live in the app's
-`watchtower.config.spec.ts`, not in package tests. Package tests use its own
-Node-only `unit` project. The app has separate Node-only `unit` integration tests
-and happy-dom `component` tests. Run validation commands in each owning workspace;
+Public export compatibility and
+the package's own import restrictions are tested inside Watchtower. Package tests use its own
+Node-only `unit` project. The app uses happy-dom `component` tests.
+Run validation commands in each owning workspace;
 the root exposes only the all-apps build and web Watchtower lifecycle commands.
 Vite watch subscriptions ignore `.agent/` fixtures and `.watchtower/` runtime
 files to avoid tool-test reloads and state-write feedback loops.
@@ -140,17 +142,17 @@ files to avoid tool-test reloads and state-write feedback loops.
 From the workspace root, app commands forward to `apps/web/`:
 
 ```sh
-bun run watchtower             # Start missing services, then report status
-bun run watchtower:watch       # Reuse live services; start missing ones in foreground
-bun run watchtower:stop        # Stop registered services and their launchers
-bun run watchtower -- eslint stylelint
-bun run watchtower -- --json   # JSON Lines for scripts and structured diagnostics
+bun run check                 # Start missing services, then report status
+bun run dev                   # Reuse/start services and follow their output until Ctrl+C
+bun run stop                  # Stop registered services and their launchers
+bun run check -- eslint stylelint
+bun run check -- --json        # JSON Lines for scripts and structured diagnostics
 bun run --cwd packages/watchtower stresstest --root ../../apps/web  # Opt-in regression suite
 ```
 
 Status defaults to a compact ready-count summary and one line per service, with
 the development URL included. Unhealthy services also print their state path,
-PID, errors and diagnostics. Pass `--json` to `ensure` or `status` for the original
+PID, errors and diagnostics. Pass `--json` to `check` or `status` for the original
 JSON Lines records, including heartbeat and revision-check details. JSON output
 remains service-only; advisory browser observations appear only in readable output:
 
@@ -203,13 +205,34 @@ services, with output in `.watchtower/launcher.log`. A startup lock prevents
 concurrent status commands from duplicating services. Live degraded or stale
 services are reported, not silently restarted. Existing processes retain their
 PIDs; environment variables such as `AGENT_DEV_SERVER` are inherited.
+Starting a fresh session with no configured services running clears the previous
+launcher log under the startup lock. Attaching to live services or recovering
+only a missing subset preserves the current session's output.
 Use `bun node_modules/.bin/watchtower status` for inspection without automatic
 startup.
 
 Both startup commands share this lock and can run in either order or concurrently.
-`watchtower:watch` reuses live services without taking ownership of them. It starts
-only missing services in the foreground; if everything is already running, it
-reports reuse and exits successfully. Ctrl+C stops only the children it started.
+`watchtower:watch` starts only missing services through the same background
+launcher, then stays attached to `.watchtower/launcher.log`, including when every
+service was already running. It prints up to the last 16 KiB of output before
+streaming new stdout and stderr from those launchers. No services are restarted
+just to attach. Ctrl+C (or SIGTERM) stops all configured services and their
+registered launchers, including reused services.
+Repeated interrupts forwarded by nested package scripts do not interrupt shutdown;
+the foreground command keeps handling signals until cleanup completes.
+
+Background launchers default to `FORCE_COLOR=1` so tools retain ANSI colors when
+writing to the shared log; the foreground follower preserves those sequences.
+Explicit `FORCE_COLOR` and `NO_COLOR` settings are inherited unchanged, and
+`TERM=dumb` does not enable colors automatically. Existing services need a restart
+to pick up this environment change; attaching cannot restore colors absent from
+their logs.
+
+Output from services launched outside Watchtower cannot be captured retroactively;
+those processes retain their original terminal output. Watchtower-managed
+services use the shared log in either startup order. An attached command exits
+when all configured services have stopped; one service exiting leaves the others
+running and their output visible.
 
 `watchtower:stop` shuts down all configured services regardless of which startup
 command launched them. It shares the startup lock, deduplicates service PIDs,
@@ -218,14 +241,18 @@ It allows five seconds for graceful shutdown before force-stopping remaining
 registered processes, with a bounded timeout. Repeated stop calls are safe;
 diagnostic state and logs are retained. A subsequent `watchtower` or
 `watchtower:watch` starts the services again.
+Successful shutdown lists each previously live service with its PID and any live
+launchers stopped. If none were running, it reports `nothing to stop` instead of
+claiming services were stopped. Shared service PIDs are still signaled only once.
 
 The normal three plugins share a PID. A process restart restarts all plugins in
 that process, not Vite or Vitest; ordinary diagnostic failures stay isolated and
 recover on subsequent relevant edits. Bun's runtime watch mode reloads config and
 imported runner/plugin code. Application files use incremental checks instead.
 External command changes take effect when the launcher is restarted. One child
-exiting does not stop external peers; stopping the launcher intentionally shuts
-down only the child process groups it started, leaving reused services running.
+exiting does not stop external peers; stopping a background launcher intentionally
+shuts down only the child process groups it started. Stopping the foreground
+`watchtower:watch` command instead shuts down all configured services.
 
 ## Configuration And Plugins
 

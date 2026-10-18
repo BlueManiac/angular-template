@@ -103,6 +103,7 @@ export async function startWatchtower(config: WatchtowerConfig) {
       return;
     }
     if (inputs.revision === service.state.validatedRevision) return;
+    const firstCheck = service.state.validatedRevision === undefined;
     service.state.status = 'pending';
     service.state.diagnostics = [];
     persist(service);
@@ -125,7 +126,9 @@ export async function startWatchtower(config: WatchtowerConfig) {
           service.state.diagnostics = [sourceError];
         }
         service.state.validatedRevision = inputs.revision;
-        console.log(`Watchtower: ${service.plugin.name} ${service.state.status}`);
+        if (firstCheck || service.state.status !== 'ready') {
+          console.log(`Watchtower: ${service.plugin.name} ${service.state.status}`);
+        }
         for (const diagnostic of service.state.diagnostics) console.error(diagnostic);
         service.running = undefined;
         persist(service);

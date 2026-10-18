@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { mkdir, open, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { assertServicesAvailable, serviceProcessId } from './runner.ts';
 import type { WatchtowerConfig } from './types.ts';
 
@@ -60,10 +61,17 @@ export async function ensureWatching(names: string[], cliFile: string): Promise<
     const missing = await missingServices(names);
     if (missing.length === 0) return;
     const logFile = resolve('.watchtower/launcher.log');
+    if (missing.length === names.length) await writeFile(logFile, '');
     const output = openSync(logFile, 'a');
     const child = spawn('bun', [cliFile, 'start', ...missing], {
       detached: true,
       stdio: ['ignore', output, output],
+      env: {
+        ...process.env,
+        ...(process.env.FORCE_COLOR === undefined && process.env.NO_COLOR === undefined && process.env.TERM !== 'dumb'
+          ? { FORCE_COLOR: '1' }
+          : {}),
+      },
     });
     closeSync(output);
     try {
@@ -87,8 +95,13 @@ export async function ensureWatching(names: string[], cliFile: string): Promise<
 export async function stopWatching(names: string[]): Promise<void> {
   await withStartupLock(async () => {
     const owners = await Promise.all(names.map(serviceProcessId));
+    const services = names.flatMap((name, index) => {
+      const pid = owners[index];
+      return pid === undefined ? [] : [{ name, pid }];
+    });
     const pids = new Set(owners.filter((pid): pid is number => pid !== undefined));
     const groups = new Set<number>();
+    const launchers = new Set<number>();
     const directory = resolve('.watchtower/launchers');
     const files = await readdir(directory).catch((error: unknown) => {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return [];
@@ -107,8 +120,13 @@ export async function stopWatching(names: string[]): Promise<void> {
         throw new Error(`Invalid launcher ownership: ${registration}`);
       }
       registrations.push(registration);
-      if (processLive(saved.pid)) pids.add(saved.pid);
-      for (const group of saved.groups as number[]) groups.add(group);
+      if (processLive(saved.pid)) {
+        pids.add(saved.pid);
+        launchers.add(saved.pid);
+      }
+      for (const group of saved.groups as number[]) {
+        if (processLive(-group)) groups.add(group);
+      }
     }
     if (pids.has(process.pid)) throw new Error('Refusing to stop the stop command itself');
     const signal = (pid: number, value: NodeJS.Signals) => {
@@ -134,7 +152,15 @@ export async function stopWatching(names: string[]): Promise<void> {
     await Promise.all(registrations.map(file => unlink(file).catch((error: unknown) => {
       if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') throw error;
     })));
-    console.log('Watchtower: services stopped');
+    if (services.length === 0 && launchers.size === 0 && groups.size === 0) {
+      console.log('Watchtower: nothing to stop; no configured services or launchers are running');
+    } else {
+      for (const { name, pid } of services) console.log(`Watchtower: stopped ${name} (PID ${pid})`);
+      if (launchers.size > 0) console.log(`Watchtower: stopped launchers (PIDs ${[...launchers].join(', ')})`);
+      if (services.length === 0 && groups.size > 0) {
+        console.log(`Watchtower: stopped remaining service process groups (${[...groups].join(', ')})`);
+      }
+    }
   });
 }
 
@@ -167,7 +193,59 @@ function spawnServices(config: WatchtowerConfig, selected: string[], cliFile: st
   });
 }
 
+async function followServices(names: string[], cliFile: string): Promise<void> {
+  let stopping = false;
+  const stop = () => { stopping = true; };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  try {
+    const missing = await missingServices(names);
+    const reused = names.filter(name => !missing.includes(name));
+    if (reused.length > 0) console.log(`Watchtower: reusing ${reused.join(', ')}`);
+    await ensureWatching(names, cliFile);
+    await mkdir('.watchtower', { recursive: true });
+    const log = await open(resolve('.watchtower/launcher.log'), 'a+');
+    try {
+      let position = Math.max(0, (await log.stat()).size - 16_384);
+      let decoder = new StringDecoder('utf8');
+      const buffer = Buffer.alloc(16_384);
+      console.log('Watchtower: following service output; Ctrl+C stops all configured services');
+      while (!stopping) {
+        const size = (await log.stat()).size;
+        if (size < position) {
+          position = 0;
+          decoder = new StringDecoder('utf8');
+        }
+        while (position < size) {
+          const { bytesRead } = await log.read(buffer, 0, Math.min(buffer.length, size - position), position);
+          if (bytesRead === 0) break;
+          process.stdout.write(decoder.write(buffer.subarray(0, bytesRead)));
+          position += bytesRead;
+        }
+        if ((await missingServices(names)).length === names.length) break;
+        await new Promise(resolveWait => setTimeout(resolveWait, 100));
+      }
+      process.stdout.write(decoder.end());
+    } finally {
+      await log.close();
+    }
+  } catch (error: unknown) {
+    if (!stopping) throw error;
+  } finally {
+    try {
+      if (stopping) await stopWatching(names);
+    } finally {
+      process.removeListener('SIGINT', stop);
+      process.removeListener('SIGTERM', stop);
+    }
+  }
+}
+
 export async function launchServices(config: WatchtowerConfig, selected: string[], cliFile: string, reuseLive = false): Promise<void> {
+  if (reuseLive) {
+    await followServices(selected, cliFile);
+    return;
+  }
   let children: ReturnType<typeof spawnServices> = [];
   const registration = resolve('.watchtower/launchers', `${process.pid}.json`);
   let registered = false;
@@ -190,25 +268,12 @@ export async function launchServices(config: WatchtowerConfig, selected: string[
       }
     }
   };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
   try {
-    if (reuseLive) {
-      await withStartupLock(async (deadline) => {
-        const missing = await missingServices(selected);
-        const reused = selected.filter(name => !missing.includes(name));
-        if (reused.length > 0) console.log(`Watchtower: reusing ${reused.join(', ')}`);
-        if (stopping || missing.length === 0) return;
-        await assertServicesAvailable(missing);
-        children = spawnServices(config, missing, cliFile);
-        await register();
-        await waitForServices(missing, deadline, () => stopping || children.some(({ child }) => child.exitCode !== null || child.signalCode !== null));
-      });
-    } else {
-      await assertServicesAvailable(selected);
-      if (!stopping) children = spawnServices(config, selected, cliFile);
-      await register();
-    }
+    await assertServicesAvailable(selected);
+    if (!stopping) children = spawnServices(config, selected, cliFile);
+    await register();
     await Promise.all(children.map(child => child.exited));
   } catch (error: unknown) {
     const interrupted = stopping;

@@ -18,7 +18,6 @@ export const vitestInputs: InputDefinition = {
     'vitest.browser.config.ts',
     'drizzle.config.ts',
     'watchtower.config.ts',
-    'watchtower.config.spec.ts',
   ],
   accepts: file => file.startsWith('src/')
     ? !file.endsWith('.browser.spec.ts')
@@ -42,15 +41,6 @@ export default defineConfig({
       incrementalFile: file => file.startsWith('src/') && !file.startsWith('src/test/'),
     })] : ['default'],
     projects: [
-      {
-        server: { watch: { ignored: ['**/.agent/**', '**/.watchtower/**'] } },
-        test: {
-          name: 'unit',
-          environment: 'node',
-          include: ['watchtower.config.spec.ts'],
-          typecheck: { tsconfig: 'tsconfig.watchtower.json' },
-        },
-      },
       {
         plugins: [angular({ include: ['src/**/*.ts'], tsconfig: 'tsconfig.app.json' })],
         server: { watch: { ignored: ['**/.agent/**', '**/.watchtower/**'] } },

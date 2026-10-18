@@ -2,5 +2,6 @@
   "css.lint.unknownAtRules": "ignore",
   "scss.lint.unknownAtRules": "ignore",
   "less.lint.unknownAtRules": "ignore",
-  "eslint.workingDirectories": ["apps/web", "packages/watchtower"]
+  "eslint.workingDirectories": ["apps/web", "packages/watchtower"],
+  "workbench.browser.openLocalhostLinks": false
 }

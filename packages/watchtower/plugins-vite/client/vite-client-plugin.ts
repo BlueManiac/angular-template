@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { transformWithOxc, type Plugin, type WebSocketClient } from 'vite';
 import { parseClientReport, type ClientReport } from './client-protocol.ts';
 
@@ -142,7 +143,7 @@ export function watchtowerClientPlugin(accepts: (file: string) => boolean): Plug
     async load(id) {
       if (id === resolvedModuleId || id.startsWith(`${resolvedModuleId}?`)) {
         const generation = new URLSearchParams(id.slice(resolvedModuleId.length)).get('generation') ?? state.generation;
-        const observerFile = resolve('watchtower/plugins-vite/client/dev-client-observer.ts');
+        const observerFile = fileURLToPath(new URL('./dev-client-observer.ts', import.meta.url));
         this.addWatchFile(observerFile);
         const source = await readFile(observerFile, 'utf8');
         const transformed = await transformWithOxc(source, observerFile, { lang: 'ts' });

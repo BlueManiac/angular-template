@@ -178,6 +178,15 @@ export default { debounceMs: 10, plugins: [typecheckPlugin({ tsconfig: 'tsconfig
     await writeFile(resolve(directory, 'tsconfig.json'), configuration);
     await writeFile(resolve(directory, 'src/probe.ts'), 'export const value = 3;\n');
     await settled('typecheck', 'ready');
+    child.kill('SIGTERM');
+    await exited;
+    expect(output.match(/Watchtower: typecheck ready/g)).toHaveLength(1);
+    expect(output.match(/Watchtower: probe ready/g)).toHaveLength(1);
+    expect(output).toContain('Watchtower: typecheck degraded');
+    expect(output).toContain('Watchtower: probe degraded');
+    expect(output).toContain('probe failed');
+    expect(output).toContain('Watchtower: probe error');
+    expect(output).toContain('probe exception');
   } finally {
     child.kill('SIGTERM');
     await exited;
@@ -205,7 +214,7 @@ export default {
 plugins: [{ name: 'probe', snapshot, check: () => ({ diagnostics: [] }) }],
 externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun', '--eval', external])} }],
 };`);
-  const child = spawn('bun', [cli, 'up'], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('bun', [cli, 'start', 'probe', 'external'], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk: Buffer) => { output += chunk.toString(); });
@@ -235,16 +244,15 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
   try {
     const [probe, service] = await Promise.all([settled('probe'), settled('external')]);
     const execute = promisify(execFile);
-    const reused = await execute('bun', [cli, 'ensure', '--json'], { cwd: directory });
+    const reused = await execute('bun', [cli, 'check', '--json'], { cwd: directory });
     expect(reused.stdout.trim().split('\n').map(line => JSON.parse(line) as { pid: number }).map(state => state.pid)).toEqual([probe.server.pid, service.server.pid]);
     await expect(execute('bun', [cli, 'watch'], { cwd: directory })).rejects.toMatchObject({ stderr: expect.stringContaining('already has a live service') });
-    expect((await execute('bun', [cli, 'up'], { cwd: directory })).stdout).toContain('Watchtower: reusing probe, external');
     expect((await settled('probe')).server.pid).toBe(probe.server.pid);
     expect((await settled('external')).server.pid).toBe(service.server.pid);
     process.kill(service.server.pid, 'SIGTERM');
     await writeFile(resolve(directory, 'src/next.ts'), 'export const next = 1;\n');
     expect((await settled('probe')).server.pid).toBe(probe.server.pid);
-    const partial = spawn('bun', [cli, 'up'], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
+    const partial = spawn('bun', [cli, 'start', 'external'], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
     partial.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
     partial.stderr.on('data', (chunk: Buffer) => { output += chunk.toString(); });
     const partialExited = new Promise<void>((resolveExit, reject) => {
@@ -254,7 +262,7 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
     try {
       const replacement = await settled('external');
       expect(replacement.server.pid).not.toBe(service.server.pid);
-      const recovered = await execute('bun', [cli, 'ensure', '--json'], { cwd: directory });
+      const recovered = await execute('bun', [cli, 'check', '--json'], { cwd: directory });
       const states = recovered.stdout.trim().split('\n').map(line => JSON.parse(line) as { service: string; pid: number; status: string });
       expect(states.find(state => state.service === 'probe')).toMatchObject({ pid: probe.server.pid, status: 'ready' });
       expect(states.find(state => state.service === 'external')).toMatchObject({ pid: replacement.server.pid, status: 'ready' });
@@ -271,11 +279,14 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
     await writeFile(configFile, `${await readFile(configFile, 'utf8')}\n`);
     expect(snapshotInputs(fixtureInputs, directory).revision).not.toBe(revision);
     await settled('probe');
-    expect((await execute('bun', [cli, 'stop'], { cwd: directory })).stdout).toContain('Watchtower: services stopped');
+    const stoppedOutput = (await execute('bun', [cli, 'stop'], { cwd: directory })).stdout;
+    expect(stoppedOutput).toContain(`Watchtower: stopped probe (PID ${probe.server.pid})`);
+    expect(stoppedOutput).not.toContain('Watchtower: stopped external');
+    expect(stoppedOutput).toContain('Watchtower: stopped launchers');
     await exited;
     expect(() => process.kill(probe.server.pid, 0)).toThrow();
     expect(await readdir(resolve(directory, '.watchtower/launchers'))).toEqual([]);
-    expect((await execute('bun', [cli, 'stop'], { cwd: directory })).stdout).toContain('Watchtower: services stopped');
+    expect((await execute('bun', [cli, 'stop'], { cwd: directory })).stdout).toBe('Watchtower: nothing to stop; no configured services or launchers are running\n');
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
     await exited;
@@ -308,15 +319,19 @@ return { diagnostics: [] };
     }
   }
   try {
+    const logFile = resolve(directory, '.watchtower/launcher.log');
+    await writeFile(logFile, 'previous-session-output\n');
     await writeFile(resolve(directory, '.watchtower/start.lock'), JSON.stringify({ pid: 2_147_483_647 }));
-    const first = await execute('bun', [cli, 'ensure', '--json'], { cwd: directory });
+    const first = await execute('bun', [cli, 'check', '--json'], { cwd: directory });
     const state = JSON.parse(first.stdout) as { pid: number; status: string };
     pid = state.pid;
     expect(state.status).toBe('ready');
-    expect((await execute('bun', [cli, 'up'], { cwd: directory })).stdout).toContain('Watchtower: reusing probe');
+    expect(await readFile(logFile, 'utf8')).not.toContain('previous-session-output');
+    await writeFile(logFile, 'current-session-output\n', { flag: 'a' });
     expect(() => process.kill(state.pid, 0)).not.toThrow();
-    const reused = await Promise.all([execute('bun', [cli, 'ensure', '--json'], { cwd: directory }), execute('bun', [cli, 'ensure', '--json'], { cwd: directory })]);
+    const reused = await Promise.all([execute('bun', [cli, 'check', '--json'], { cwd: directory }), execute('bun', [cli, 'check', '--json'], { cwd: directory })]);
     expect(reused.map(result => (JSON.parse(result.stdout) as { pid: number }).pid)).toEqual([pid, pid]);
+    expect(await readFile(logFile, 'utf8')).toContain('current-session-output');
     expect((await readFile(resolve(directory, 'starts.log'), 'utf8')).trim().split('\n')).toEqual([String(pid)]);
     await execute('bun', [cli, 'stop'], { cwd: directory });
     await stopped(pid);
@@ -329,10 +344,13 @@ return { diagnostics: [] };
       foreground.once('exit', resolveExit);
     });
     try {
-      const concurrent = await Promise.all([execute('bun', [cli, 'ensure', '--json'], { cwd: directory }), execute('bun', [cli, 'ensure', '--json'], { cwd: directory })]);
+      const concurrent = await Promise.all([execute('bun', [cli, 'check', '--json'], { cwd: directory }), execute('bun', [cli, 'check', '--json'], { cwd: directory })]);
       const owners = concurrent.map(result => (JSON.parse(result.stdout) as { pid: number }).pid);
       pid = owners[0];
       expect(owners[1]).toBe(pid);
+      const log = await readFile(logFile, 'utf8');
+      expect(log).not.toContain('current-session-output');
+      expect(log).toContain('Watchtower: probe ready');
       expect((await readFile(resolve(directory, 'starts.log'), 'utf8')).trim().split('\n')).toEqual([String(pid)]);
     } finally {
       if (foreground.exitCode === null && foreground.signalCode === null) foreground.kill('SIGTERM');
@@ -350,3 +368,113 @@ return { diagnostics: [] };
     await rm(directory, { recursive: true, force: true });
   }
 }, 20000);
+
+it.each([
+  { color: undefined, noColor: undefined, expectedColor: '1' },
+  { color: '0', noColor: undefined, expectedColor: '0' },
+  { color: undefined, noColor: '1', expectedColor: undefined },
+  { color: '3', noColor: undefined, expectedColor: '3' },
+])('preserves background output and color preferences ($color, $noColor) and stops reused peers on Ctrl+C', async ({ color, noColor, expectedColor }) => {
+  await mkdir('.agent', { recursive: true });
+  const directory = await mkdtemp(resolve('.agent/watchtower-attach-spec-'));
+  const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
+  const execute = promisify(execFile);
+  await mkdir(resolve(directory, 'src'));
+  await writeFile(resolve(directory, 'src/probe.ts'), 'initial');
+  const external = `
+import { persistServiceState } from '${new URL('./service-storage.ts', import.meta.url).href}';
+import { snapshotInputs } from '${new URL('./input-revisions.ts', import.meta.url).href}';
+const now = new Date().toISOString();
+await persistServiceState('external', { status: 'ready', updatedAt: now, validatedRevision: snapshotInputs(${JSON.stringify(fixtureInputs)}).revision, server: { pid: process.pid, heartbeatAt: now }, diagnostics: [] });
+const green = process.env.FORCE_COLOR && process.env.FORCE_COLOR !== '0' && process.env.NO_COLOR === undefined;
+const paint = text => green ? '\\x1b[32m' + text + '\\x1b[0m' : text;
+console.log('force-color:' + (process.env.FORCE_COLOR ?? 'unset'));
+console.log(paint('external-startup-output'));
+setInterval(() => console.error(paint('external-live-output')), 100);
+`;
+  await writeFile(resolve(directory, 'watchtower.config.ts'), `
+import { readFile } from 'node:fs/promises';
+import { snapshotInputs } from '${new URL('./input-revisions.ts', import.meta.url).href}';
+const snapshot = root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root);
+export default {
+  plugins: [{ name: 'probe', snapshot, async check() {
+    console.log('probe-output:' + await readFile('src/probe.ts', 'utf8'));
+    return { diagnostics: [] };
+  } }],
+  externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun', '--eval', external])} }],
+};
+`);
+  let attached: ReturnType<typeof spawn> | undefined;
+  let exited: Promise<number | null> | undefined;
+  try {
+    const env: NodeJS.ProcessEnv = { ...process.env, TERM: 'xterm-256color' };
+    delete env.FORCE_COLOR;
+    delete env.NO_COLOR;
+    if (color !== undefined) env.FORCE_COLOR = color;
+    if (noColor !== undefined) env.NO_COLOR = noColor;
+    const initial = await execute('bun', [cli, 'check', '--json'], { cwd: directory, env });
+    const states = initial.stdout.trim().split('\n').map(line => JSON.parse(line) as { pid: number });
+    const externalState = states[1];
+    if (!externalState) throw new Error('External fixture service did not register');
+    const logFile = resolve(directory, '.watchtower/launcher.log');
+    await writeFile(logFile, 'partial-recovery-marker\n', { flag: 'a' });
+    process.kill(externalState.pid, 'SIGTERM');
+    const deadline = Date.now() + 4000;
+    while (true) {
+      try { process.kill(externalState.pid, 0); } catch { break; }
+      if (Date.now() >= deadline) throw new Error('External fixture service did not stop');
+      await new Promise(resolveWait => setTimeout(resolveWait, 10));
+    }
+    const recovered = await execute('bun', [cli, 'check', '--json'], { cwd: directory, env });
+    const recoveredStates = recovered.stdout.trim().split('\n').map(line => JSON.parse(line) as { pid: number });
+    expect(recoveredStates[0]?.pid).toBe(states[0]?.pid);
+    expect(recoveredStates[1]?.pid).not.toBe(externalState.pid);
+    states.splice(0, states.length, ...recoveredStates);
+    expect(await readFile(logFile, 'utf8')).toContain('partial-recovery-marker');
+    await writeFile(resolve(directory, 'package.json'), JSON.stringify({
+      scripts: { dev: 'bun run watchtower:watch', 'watchtower:watch': `bun ${JSON.stringify(cli)} up` },
+    }));
+    attached = spawn('bun', ['run', 'dev'], { cwd: directory, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    attached.stdout?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+    attached.stderr?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+    exited = new Promise((resolveExit, reject) => {
+      attached?.once('error', reject);
+      attached?.once('exit', resolveExit);
+    });
+    const observed = async (text: string) => {
+      const deadline = Date.now() + 5000;
+      while (!output.includes(text)) {
+        if (Date.now() >= deadline) throw new Error(`Missing attached output: ${text}\n${output}`);
+        await new Promise(resolveWait => setTimeout(resolveWait, 10));
+      }
+    };
+    await observed('Watchtower: reusing probe, external');
+    await observed('probe-output:initial');
+    await observed('external-startup-output');
+    await observed(`force-color:${expectedColor ?? 'unset'}`);
+    const colored = expectedColor !== undefined && expectedColor !== '0';
+    if (colored) await observed('\x1b[32mexternal-startup-output\x1b[0m');
+    else expect(output).not.toContain('\x1b[32mexternal-startup-output');
+    output = '';
+    await writeFile(resolve(directory, 'src/probe.ts'), 'changed');
+    await observed('probe-output:changed');
+    await observed('external-live-output');
+    if (colored) await observed('\x1b[32mexternal-live-output\x1b[0m');
+    const owners = await Promise.all(['probe', 'external'].map(async name =>
+      JSON.parse(await readFile(resolve(directory, '.watchtower', name, 'service.json'), 'utf8')) as { server: { pid: number } }));
+    expect(owners.map(state => state.server.pid)).toEqual(states.map(state => state.pid));
+    expect(attached.exitCode).toBeNull();
+    if (!attached.pid) throw new Error('Foreground fixture did not start');
+    process.kill(-attached.pid, 'SIGINT');
+    await exited;
+    await observed('Watchtower: stopped probe');
+    for (const state of states) expect(() => process.kill(state.pid, 0)).toThrow();
+    expect(await readdir(resolve(directory, '.watchtower/launchers'))).toEqual([]);
+  } finally {
+    if (attached && attached.exitCode === null && attached.signalCode === null) attached.kill('SIGTERM');
+    if (exited) await exited;
+    await execute('bun', [cli, 'stop'], { cwd: directory });
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 15000);

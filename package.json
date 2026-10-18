@@ -4,9 +4,9 @@
   "type": "module",
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
-    "watchtower": "bun run --cwd apps/web watchtower",
-    "watchtower:watch": "bun run --cwd apps/web watchtower:watch",
-    "watchtower:stop": "bun run --cwd apps/web watchtower:stop",
+    "dev": "bun --cwd apps/web ./node_modules/.bin/watchtower up",
+    "check": "bun --cwd apps/web ./node_modules/.bin/watchtower check",
+    "stop": "bun --cwd apps/web ./node_modules/.bin/watchtower stop",
     "build": "bun run --filter './apps/*' build"
   },
   "patchedDependencies": {

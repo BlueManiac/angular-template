@@ -43,7 +43,7 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 ## Testing
 
 - Normal component tests use happy-dom and live beside their feature.
-- Watchtower package tests use its Node-only `unit` project; app-local tooling tests use a separate Node-only `unit` project, and application tests use the Angular `component` project. Typecheck app and tooling with their separate TypeScript configurations.
+- Watchtower package tests use its Node-only `unit` project; application tests use the Angular `component` project. Typecheck app and tooling with their separate TypeScript configurations.
 - Use Browser Mode only for behavior that depends on a real browser and is not reliably covered by happy-dom, such as focus or keyboard interactions, layout-sensitive DOM behavior, navigation, browser APIs, or browser-only libraries.
 - Do not run Browser Mode for unit or component changes that happy-dom covers.
 - Broaden to the full test suite only for shared test configuration, shared infrastructure, or cross-feature changes.
@@ -78,7 +78,7 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 - Use a dedicated subagent only to launch long-running watcher processes asynchronously and return immediately with the terminal ID or launch error. The subagent must not run status checks, poll service state, or wait for readiness.
 - The main agent owns service-state inspection and all status checks, including `bun run watchtower`; its automatic startup is part of that command. Continue other work after a manual launch subagent returns; check watcher health from the main agent when validation is needed.
 - Configure Watchtower plugins and external commands in `watchtower.config.ts`. Vite's plugin and Vitest's reporter remain separate tool integrations.
-- Use `bun run watchtower:watch` for foreground startup. It reuses live services and starts only missing services, sharing the startup lock with `bun run watchtower`. If all services are live it reports reuse and exits; Ctrl+C stops only the processes it started. Normally use `bun run watchtower` to recover missing services automatically; manual subset recovery from `apps/web/` uses `bun --watch node_modules/.bin/watchtower watch <names...>`. Never start a second live service.
+- Use `bun run watchtower:watch` for foreground output. It reuses live services and starts only missing services through the same background launcher and startup lock as `bun run watchtower`, then follows `.watchtower/launcher.log`. It stays attached even when all services are reused; Ctrl+C stops all configured services, including reused ones. Normally use `bun run watchtower` to recover missing services automatically; manual subset recovery from `apps/web/` uses `bun --watch node_modules/.bin/watchtower watch <names...>`. Never start a second live service.
 - Watchtower shares one native source subscription and scheduling lifecycle. Bun runtime watch mode reloads its config and imported infrastructure; ordinary source edits use incremental plugin checks. Services with the same PID share a process: restart that PID once, not each service, and leave Vite/Vitest running. The launcher leaves external peers running when a child exits; stopping it intentionally shuts down remaining children.
 - Use `bun run watchtower:stop` to stop all configured services and their registered launchers, whether started in the foreground or background. It serializes against startup, stops shared PIDs once, and escalates after a bounded graceful shutdown. It retains diagnostic state and logs.
 - For an explicitly requested full service reset, inspect the registered service states, run `bun run watchtower:stop`, then start `bun run watchtower:watch`.
@@ -101,7 +101,7 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 ### Development Server
 
 - Never run more than one development server. Default to the user-managed service; start an agent-managed service with `AGENT_DEV_SERVER=1` only when no recorded service is live.
-- Both `bun run watchtower:watch` and `bun run watchtower` reuse the registered development server. They start it only when missing, in the foreground and background respectively, and can run in either order without duplicating live services.
+- Both `bun run watchtower:watch` and `bun run watchtower` reuse the registered development server and start it only when missing through the shared background launcher. They can run in either order without duplicating live services; `watchtower:watch` stays attached to the launcher output.
 - Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state. Watchtower does not expose an HTTP restart endpoint.
 - Do not run builds or start another server while the recorded service is `ready` or `degraded`.
 

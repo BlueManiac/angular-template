@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Plugin, ViteDevServer, WebSocketClient } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseClientReport, type ClientReport } from './client-protocol';
@@ -244,7 +245,11 @@ describe('optional browser observations', () => {
     expect(source).toBe(`/@id/__x00__virtual:watchtower-client-observer?generation=${generation}`);
     watcher.emit('all', 'change', resolve('src/main.ts'));
     await flush();
-    const code = await plugin.load.call({ addWatchFile: vi.fn() } as never, `\0virtual:watchtower-client-observer?generation=${generation}`, {} as never);
+    const addWatchFile = vi.fn();
+    const code = await plugin.load.call({ addWatchFile } as never, `\0virtual:watchtower-client-observer?generation=${generation}`, {} as never);
+    const observerFile = fileURLToPath(new URL('./dev-client-observer.ts', import.meta.url));
+    expect(addWatchFile).toHaveBeenCalledWith(observerFile);
+    expect(readFile).toHaveBeenCalledWith(observerFile, 'utf8');
     expect(code).toContain(JSON.stringify({ generation }));
     expect(code).not.toContain('bootstrap:');
     expect(state().generation).not.toBe(generation);
