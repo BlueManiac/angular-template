@@ -31,7 +31,7 @@ export function angularCompilationActivityPlugin(onActivity: (pending: boolean) 
       onActivity(false);
     },
     async configureServer() {
-      closeChecks = await watchServiceChecks('vite-server', async () => {
+      closeChecks = await watchServiceChecks('vite', async () => {
         if (validatedRevision !== revision()) {
           await agentRuntime.__agentAngularRequestCompilation?.();
         }

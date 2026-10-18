@@ -106,7 +106,7 @@ function setServiceError(state: DevState, error: Error): void {
 }
 
 function persistRuntimeState(runtime: DevStateRuntime): void {
-  const stateFile = serviceStateFile('vite-server');
+  const stateFile = serviceStateFile('vite');
   const stateDirectory = dirname(stateFile);
   runtime.state.updatedAt = new Date().toISOString();
   const snapshot = JSON.stringify(runtime.state, null, 2);
@@ -121,7 +121,7 @@ function persistRuntimeState(runtime: DevStateRuntime): void {
 }
 
 export function watchtowerServerPlugin(snapshot: () => InputSnapshot) {
-  const stateFile = serviceStateFile('vite-server');
+  const stateFile = serviceStateFile('vite');
   const stateDirectory = dirname(stateFile);
   const historyFile = resolve(stateDirectory, 'history.jsonl');
   const agentProcess = globalThis as AgentProcess;
@@ -283,7 +283,7 @@ export function watchtowerServerPlugin(snapshot: () => InputSnapshot) {
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 
   const plugin: Plugin = {
-    name: 'vite-server',
+    name: 'vite',
     apply: 'serve',
     config() {
       return { customLogger: agentDevLogger() };

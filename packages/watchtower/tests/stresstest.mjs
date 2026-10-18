@@ -26,7 +26,7 @@ const addedComponent = `${addedFeature}/added.page.ts`;
 const addedSpec = `${addedFeature}/added.page.spec.ts`;
 const unrequestedComponent = `${addedFeature}/unrequested.page.ts`;
 let addedFeatureCreated = false;
-const services = ['vite-server', 'typecheck', 'vitest', 'eslint', 'stylelint'];
+const services = ['vite', 'typecheck', 'vitest', 'eslint', 'stylelint'];
 const originals = new Map();
 const states = new Map();
 const subscribers = new Set();
@@ -170,8 +170,8 @@ export class AddedPage {
 `;
     await change(unrequestedComponent, invalidComponent);
     assert.equal(statusChecks.at(-1).exitCode, 1, 'unrequested template errors must fail the first status check');
-    await waitFor('unrequested template diagnostic', () => states.get('vite-server')?.status === 'degraded');
-    assert.ok(states.get('vite-server').diagnostics.some(diagnostic => diagnostic.file === unrequestedComponent && diagnostic.message.includes('number | undefined')));
+    await waitFor('unrequested template diagnostic', () => states.get('vite')?.status === 'degraded');
+    assert.ok(states.get('vite').diagnostics.some(diagnostic => diagnostic.file === unrequestedComponent && diagnostic.message.includes('number | undefined')));
     await change(home, homeOriginal.replace('signal(0)', 'signal(0 + 0)'));
     assert.equal(statusChecks.at(-1).exitCode, 1, 'an unrelated successful compilation must retain the template error');
     const cached = await inspectStatus();
@@ -206,18 +206,18 @@ it('compiles a newly discovered Angular component', () => {
     assert.equal(response.status, 200, 'new Angular component must compile in Vite');
     assert.ok(response.headers.get('content-type')?.includes('javascript'), 'new module must be JavaScript, not HTML fallback');
     assert.ok(text.includes('New component') && !/@Component\s*\(/.test(text), `new module must contain transformed Angular output: ${text.slice(0, 1200)}`);
-    assert.equal(records.find(record => record.service === 'vite-server').pid, originalPids['vite-server'], 'adding Angular files must preserve the Vite PID');
+    assert.equal(records.find(record => record.service === 'vite').pid, originalPids.vite, 'adding Angular files must preserve the Vite PID');
   },
   'type-error': async () => {
     await change(home, homeOriginal.replace('signal(0)', 'signal<string>(0)'));
     await waitFor('typecheck detects type error', () => states.get('typecheck')?.status === 'degraded');
     assert.equal((await requestHome()).httpStatus, 500);
-    await waitFor('dev server records type error', () => states.get('vite-server')?.status === 'degraded');
+    await waitFor('dev server records type error', () => states.get('vite')?.status === 'degraded');
   },
   'template-error': async () => {
     await change(home, homeOriginal.replace('{{ count() }}', '{{ watcherStressMissingMember() }}'));
     assert.equal((await requestHome()).httpStatus, 500);
-    await waitFor('dev server records template error', () => states.get('vite-server')?.status === 'degraded');
+    await waitFor('dev server records template error', () => states.get('vite')?.status === 'degraded');
   },
   'syntax-error': async () => {
     await change(home, homeOriginal + '\nexport const watcherStressInvalid = ;\n');
@@ -262,7 +262,7 @@ it('compiles a newly discovered Angular component', () => {
     assert.ok(start >= 0 && end > start);
     await change(home, homeOriginal.slice(0, start) + "  templateUrl: './watcher-stress-missing.html'," + homeOriginal.slice(end));
     assert.equal((await requestHome()).httpStatus, 500);
-    await waitFor('dev server reports missing external template', () => states.get('vite-server')?.status === 'degraded');
+    await waitFor('dev server reports missing external template', () => states.get('vite')?.status === 'degraded');
   },
   'unlink-readd': async () => {
     await rename(home, resolve(output, 'home.page.displaced.ts'));
@@ -330,7 +330,7 @@ if (values.help) {
     }
     await Promise.all(services.map(observe));
     for (const [service, state] of states) originalPids[service] = state.server.pid;
-    baseUrl = states.get('vite-server').server.url;
+    baseUrl = states.get('vite').server.url;
     assert.ok(baseUrl, 'Development server URL is missing');
     for (const name of selected) {
       ensureRunning();

@@ -147,21 +147,21 @@ describe('service status settling', () => {
     const configFile = resolve(directory, 'watchtower.config.ts');
     await writeFile(configFile, (await readFile(configFile, 'utf8')).replace(
       'externalServices: [',
-      `externalServices: [{ name: 'vite-server', command: [], snapshot: root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root) }, `,
+      `externalServices: [{ name: 'vite', command: [], snapshot: root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root) }, `,
     ));
     await state('ready', process.pid, undefined, [], { summary: '2 projects' });
-    await mkdir(resolve(directory, '.watchtower/vite-server'), { recursive: true });
-    await writeFile(resolve(directory, '.watchtower/vite-server/service.json'), JSON.stringify({
+    await mkdir(resolve(directory, '.watchtower/vite'), { recursive: true });
+    await writeFile(resolve(directory, '.watchtower/vite/service.json'), JSON.stringify({
       status: 'ready',
       validatedRevision: snapshotInputs(fixtureInputs, directory).revision,
       server: { pid: process.pid, heartbeatAt: new Date().toISOString(), url: 'http://localhost:5173' },
       diagnostics: [],
     }));
-    const result = await inspect(false, ['probe', 'vite-server']).completed;
+    const result = await inspect(false, ['probe', 'vite']).completed;
     expect(result.code).toBe(0);
     expect(result.output.split('\n').slice(1, 3)).toEqual([
-      '  READY    probe        2 projects',
-      '  READY    vite-server  http://localhost:5173',
+      '  READY    probe  2 projects',
+      '  READY    vite   http://localhost:5173',
     ]);
   });
 
@@ -250,12 +250,12 @@ describe('service status settling', () => {
 
   it('rejects observations owned by a different registered Vite server', async () => {
     const configFile = resolve(directory, 'watchtower.config.ts');
-    await writeFile(configFile, (await readFile(configFile, 'utf8')).replace("name: 'probe'", "name: 'vite-server'"));
+    await writeFile(configFile, (await readFile(configFile, 'utf8')).replace("name: 'probe'", "name: 'vite'"));
     await state('ready');
-    await mkdir(resolve(directory, '.watchtower/vite-server'), { recursive: true });
-    await rename(resolve(directory, '.watchtower/probe/service.json'), resolve(directory, '.watchtower/vite-server/service.json'));
+    await mkdir(resolve(directory, '.watchtower/vite'), { recursive: true });
+    await rename(resolve(directory, '.watchtower/probe/service.json'), resolve(directory, '.watchtower/vite/service.json'));
     await browserState({ server: { pid: process.ppid, heartbeatAt: new Date().toISOString() } });
-    const result = await inspect(false, 'vite-server').completed;
+    const result = await inspect(false, 'vite').completed;
     expect(result.code).toBe(0);
     expect(result.output).toContain('browser client count unknown\n  UNKNOWN  no current page observed');
   });

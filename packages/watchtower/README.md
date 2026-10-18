@@ -47,8 +47,9 @@ select a subset, or `--help` to list cases.
 
 Vite adapters live in `plugins-vite/`; the server integration is
 [vite-server-plugin.ts](plugins-vite/server/vite-server-plugin.ts), exported
-as `watchtowerServerPlugin`. Its registered service is `vite-server`.
-Plugin identifiers match runtime directories: `vite-server` for the server
+as `watchtowerServerPlugin`. Its registered service is `vite`, with state and
+check requests under `.watchtower/vite/`.
+Plugin identifiers match runtime directories: `vite` for the server
 adapter and `vite-client` for the optional browser adapter.
 
 Vitest's reporter registers the `vitest` service and publishes its state and
@@ -92,7 +93,7 @@ subscriptions and timers. Middleware-only Vite instances do not publish client s
 Check the state PID and heartbeat before trusting saved observations. No browser
 means `unknown`, not healthy. Page sampling is not framework readiness, whole-app
 coverage, or certification of an application revision. This file never affects
-`vite-server` or becomes a sixth required service: `watchtower` still requires
+`vite` or becomes a sixth required service: `watchtower` still requires
 only the existing five services. Readable `check` and `status` output includes
 the current observed routes and captured issue details separately from service health.
 Missing, malformed, expired, invalidated, or dead-server observations report `unknown`;

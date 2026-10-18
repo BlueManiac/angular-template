@@ -18,7 +18,7 @@ function isProcessLive(pid: number): boolean {
 }
 
 export async function reportBrowserObservations({ root, services }: StatusReportContext): Promise<void> {
-  const serverPid = services.find(service => service.name === 'vite-server')?.pid;
+  const serverPid = services.find(service => service.name === 'vite')?.pid;
   const printClients = (count?: number) => {
     console.log(count === undefined ? 'browser client count unknown' : `${count} browser ${count === 1 ? 'client' : 'clients'} connected`);
   };

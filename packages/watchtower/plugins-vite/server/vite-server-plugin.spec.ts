@@ -50,7 +50,7 @@ describe('background Angular compilation status', () => {
 
   it('records a failed compilation and recovers after a successful retry', async () => {
     const service = watchtowerServerPlugin(snapshot);
-    expect(service.plugin.name).toBe('vite-server');
+    expect(service.plugin.name).toBe('vite');
     const error = Object.assign(new Error('Background compilation failed'), {
       id: resolve('tsconfig.json'),
       plugin: '@analogjs/vite-plugin-angular:watch',
@@ -70,6 +70,7 @@ describe('background Angular compilation status', () => {
     await expectState('pending', []);
     service.setCompilationPending(false);
     await expectState('ready', []);
+    expect(vi.mocked(writeFile).mock.calls.every(([file]) => String(file).includes('.watchtower/vite/'))).toBe(true);
   });
 
   it('preserves unrelated diagnostics when a new compilation starts', async () => {
@@ -127,6 +128,7 @@ describe('background Angular compilation status', () => {
     runtime.__agentAngularCompilationActivity?.(true);
     runtime.__agentAngularCompilationActivity?.(false);
     const check = vi.mocked(watchServiceChecks).mock.lastCall?.[1];
+    expect(watchServiceChecks).toHaveBeenCalledWith('vite', expect.any(Function));
     expect(check).toBeDefined();
     await check?.();
     expect(requestCompilation).toHaveBeenCalledOnce();

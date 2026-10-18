@@ -69,7 +69,7 @@ export default defineConfig({
     }),
   ],
   externalServices: [
-    { name: 'vite-server', command: ['bun', 'run', 'dev'], snapshot: viteInputSnapshot },
+    { name: 'vite', command: ['bun', 'run', 'dev'], snapshot: viteInputSnapshot },
     { name: 'vitest', command: ['bun', 'run', 'test:watch'], snapshot: testInputSnapshot },
   ],
   debounceMs: 150,
