@@ -72,42 +72,23 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 - Inspect the owning feature before changing shared or infrastructure code.
 - Keep temporary artifacts created for agent work in `.agent/`.
 
+## Documentation
+
+- Document lasting information someone needs to use, operate, or change the project. A code change does not automatically need a documentation change.
+- Keep READMEs focused on purpose, setup, supported workflows, configuration, and important user-facing limitations or compatibility changes.
+- Keep agent instructions focused on durable project conventions, boundaries, and non-obvious safety or validation rules. Do not turn them into a feature inventory or a record of past fixes.
+- Put implementation details and regression examples in code and tests; put fix summaries, investigation history, and validation results in commit messages, pull requests, or the task handoff, not permanent project docs.
+- Update existing documentation when its contract changes. Keep detailed package guidance with the owning package and link to it rather than duplicating it elsewhere.
+- Before adding a paragraph, ask whether a future reader needs it to make a decision or complete a task. Omit incidental rendering details, routine framework behavior, transient warnings, and one-off workarounds unless they require ongoing action; document actionable workarounds with their removal condition.
+
 ## Runtime Validation
 
-- Use `bun run check` from the repository root as the first validation step after an app edit. It starts missing configured services in the background, reuses live ones, waits for current results, and prints diagnostics directly for unhealthy services; read `diagnosticMessages` before inspecting files. Validate Watchtower package edits with its own commands, not app services.
-- Use the registered typecheck, test, ESLint, and Stylelint watchers for routine app validation; do not run app-local `typecheck`, `test`, `lint`, or `stylelint` scripts as one-shot substitutes when their watchers are healthy.
-- Use a dedicated subagent only to launch long-running watcher processes asynchronously and return immediately with the terminal ID or launch error. The subagent must not run status checks, poll service state, or wait for readiness.
-- The main agent owns service-state inspection and all status checks, including root `bun run check`; its automatic startup is part of that command. Continue other work after a manual launch subagent returns; check watcher health from the main agent when validation is needed.
-- Configure Watchtower plugins and external commands in `watchtower.config.ts`. Vite's plugin and Vitest's reporter remain separate tool integrations.
-- Use root `bun run dev` for foreground output. It reuses live services and starts only missing services through the same background launcher and startup lock as `bun run check`, then follows `.watchtower/launcher.log`. It stays attached even when all services are reused; Ctrl+C stops all configured services, including reused ones. Normally use `bun run check` to recover missing services automatically; manual subset recovery from `apps/web/` uses `bun --watch node_modules/.bin/watchtower watch <names...>`. Never start a second live service.
-- Watchtower shares one native source subscription and scheduling lifecycle. Bun runtime watch mode reloads its config and imported infrastructure; ordinary source edits use incremental plugin checks. Services with the same PID share a process: restart that PID once, not each service, and leave Vite/Vitest running. The launcher leaves external peers running when a child exits; stopping it intentionally shuts down remaining children.
-- Use root `bun run stop` to stop all configured services and their registered launchers, whether started in the foreground or background. It serializes against startup, stops shared PIDs once, and escalates after a bounded graceful shutdown. It retains diagnostic state and logs.
-- For an explicitly requested full service reset, inspect the registered service states, run `bun run stop`, then start `bun run dev`.
-- A healthy status result means all five services are available and `ready`.
-- If a service is degraded, fix its reported diagnostics. For missing, stale, or failed services, inspect ownership in its `stateFile` before recovery; the runner rejects duplicate live services. If recovery is blocked, report blocked validation instead of switching to one-shot checks. Do not treat Vite's on-demand compilation result as project-wide validation.
-- Run the full production build once as final validation only when the change affects server code or the production build path. Otherwise, healthy incremental services are sufficient.
-- Do not weaken strictness or introduce broad abstractions to bypass local problems.
-
-## Watcher Stress Tests
-
-- From the workspace root, run `bun run --cwd packages/watchtower stresstest` for all live-watcher regression scenarios, or pass case names to run a subset. Use `--help` to list cases; `--root` is not supported.
-- The suite owns a tiny temporary TypeScript project and five real services on an ephemeral port. It requires no application or running app services and never modifies app files or app service state. Its isolated Vite instance is a test fixture, not a second app development server.
-- Projects, reports and the exclusive run lock live in `packages/watchtower/.agent/watcher-stress/`. SIGINT and SIGTERM stop the test services. Successful runs remove their project; failed runs retain it for diagnosis. After a force kill, inspect the lock's PID and project, stop only that project's services, then remove that project and the stale lock. Never stop app services for stress-test cleanup.
-
-## Services
-
-- Treat `.watchtower/<service>/service.json` as authoritative before starting, stopping, restarting, or validating a registered service. Runtime state, check requests, launcher logs and locks live in `.watchtower/`; temporary agent artifacts stay in `.agent/`.
-- `ready` means available with no blocking diagnostics; lint warnings are logged but do not degrade status. `degraded` means available with blocking diagnostics; `error` means the service failed. A fresh heartbeat confirms the recorded service is live.
-
-### Development Server
-
-- Never run more than one development server. Default to the user-managed service; start an agent-managed service with `AGENT_DEV_SERVER=1` only when no recorded service is live.
-- Both root `bun run dev` and `bun run check` reuse the registered development server and start it only when missing through the shared background launcher. They can run in either order without duplicating live services; `dev` stays attached to the launcher output.
-- Vite handles source and plugin changes through HMR or config reload. Restart only for an unhealthy, wedged, or deliberately reset service, after consulting state. Watchtower does not expose an HTTP restart endpoint.
-- Do not run builds or start another server while the recorded service is `ready` or `degraded`.
-
-### Browser Observations
-
-- The optional `watchtowerClientPlugin` writes `.watchtower/vite-client/state.json`, separately from service health. Inspect its PID, heartbeat and per-page issues for browser-dependent tasks; it is not a sixth required service.
-- Client status is `unknown`, `observed`, or `issues`. No current browser observation is `unknown`, never healthy; observation does not certify framework readiness or an application revision.
-- Source changes, HMR and disconnects invalidate coverage. Existing pages cannot regain it through heartbeats or reconnects; a fresh document load is required. Navigation clears previous-route issues. Hidden/closed pages are removed and stale clients expire automatically.
+- After an app edit, run `bun run check` from the repository root. It starts missing services, reuses live ones, and waits for current results. Read reported diagnostics first; healthy validation means all five services are available and `ready`.
+- Use the live typecheck, test, ESLint, and Stylelint watchers for routine app validation, not duplicate one-shot checks. On-demand Vite compilation is not project-wide validation. Report blocked checks rather than bypassing or weakening them.
+- Validate Watchtower package changes separately with `bun run --cwd packages/watchtower typecheck`, `lint`, and `test`.
+- Use root `bun run dev` for foreground logs and `bun run stop` to stop configured services. Ctrl+C in `dev` also stops all configured services, including reused ones.
+- Before service recovery, inspect ownership, PID, and heartbeat in `.watchtower/<service>/service.json`. Reuse user-managed services; never start a second app development server. Let HMR/config reload handle normal edits; restart only affected unhealthy services, once per shared PID.
+- For an explicitly requested full reset, inspect ownership, run `bun run stop`, then `bun run dev`.
+- Run a final production build only for server or production-build-path changes. Stop the app services before building and restore the expected services afterward; never build alongside a live app development server.
+- For browser-dependent work, inspect `.watchtower/vite-client/state.json` separately from service health. Missing observations are unknown, not healthy; load a fresh document after source changes or disconnects.
+- See the [Watchtower README](packages/watchtower/README.md) for configuration, service lifecycle, recovery, browser observations, and stress-test cleanup.
