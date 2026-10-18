@@ -61,7 +61,8 @@ business rules, deployment requirements, database history, and data.
   layout and scripts; Angular/Analog entry points and routing conventions;
   compiler and bundler configuration; database connection and migration setup;
   Watchtower package, adapters, service identifiers, and app integrations;
-  test setup; lint/style configuration; dependency patches; agent
+  test setup; lint/style configuration; dependency patches; editor/workspace
+  configuration (including `.vscode/` and `*.code-workspace` files); agent
   customizations; and applicable documentation.
 - Distinguish template examples from downstream behavior. Do not add starter
   pages, remove target features, or overwrite target styling just because they
@@ -109,6 +110,11 @@ proceed with that limitation before modifying the target.
   scripts, compiler strictness, routes, environment contracts, and deployment
   settings. Update imports, exports, path aliases, scripts, discovery globs,
   patches, documentation, and tests together when moving files.
+- Migrate applicable editor settings, tasks, launch configurations, and extension
+  recommendations as part of tooling updates. Adjust workspace-relative paths
+  such as ESLint working directories after a restructure. Merge by setting or
+  named entry, preserving target-specific customizations rather than replacing
+  entire editor configuration files.
 - Use dependency versions and patches from the selected template revision as
   the reference, but resolve compatibility with target-specific packages.
   Regenerate the lockfile with the project's package manager after manifest
