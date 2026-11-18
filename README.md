@@ -12,7 +12,7 @@ An Angular full-stack starter using:
 
 ## Get started
 
-Install [Bun](https://bun.sh/) and [Node.js](https://nodejs.org/), then run from the repository root:
+Install [Bun](https://bun.sh/), then run from the repository root:
 
 ```sh
 bun install
@@ -27,6 +27,8 @@ Open [localhost:5173](http://localhost:5173). Press Ctrl+C to stop the services.
 - `bun run check`: validate the app, starting or reusing Watchtower services.
 - `bun run stop`: stop the services.
 - `bun run build`: build the apps into `dist/`.
+
+Stop development services before building. The production server targets Bun: `bun --cwd apps/web ../../dist/web/analog/server/index.mjs`.
 
 ## Database
 

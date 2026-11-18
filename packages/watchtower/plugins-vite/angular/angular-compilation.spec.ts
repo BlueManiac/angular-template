@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
-const source = ts.createSourceFile('angular-vite-plugin.js', await readFile(new URL('./lib/angular-vite-plugin.js', import.meta.resolve('@analogjs/vite-plugin-angular')), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+const source = ts.createSourceFile('ngtsc-compile-plugin.js', await readFile(new URL('./lib/ngtsc-compile-plugin.js', import.meta.resolve('@analogjs/vite-plugin-angular')), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 
 function findNode(predicate: (node: ts.Node) => boolean): ts.Node {
   let found: ts.Node | undefined;
@@ -39,16 +39,16 @@ describe('Angular compilation patch', () => {
   });
 
   it.each([true, false])('reports background program diagnostics independently of module transforms (type checking disabled: %s)', disabled => {
-    const branch = findNode(node => ts.isIfStatement(node) && node.expression.getText(source) === 'watchMode && viteServer && !isTest'
+    const branch = findNode(node => ts.isIfStatement(node) && node.expression.getText(source) === 'ctx.watchMode && viteServer && !isTest'
       && node.getText(source).includes('collectProgramDiagnostics'));
     const collectProgramDiagnostics = vi.fn().mockReturnValue(['src/features/new/new.page.ts:1:1: Invalid template']);
     const reportCompilationError = vi.fn();
     const program = {};
     const compiler = {};
     runInNewContext(branch.getText(source), {
-      watchMode: true, viteServer: {}, isTest: false, ids: undefined,
+      ctx: { watchMode: true, options: { disableTypeChecking: disabled } }, viteServer: {}, isTest: false, ids: undefined,
       builder: { getProgram: () => program }, angularCompiler: compiler,
-      pluginOptions: { disableTypeChecking: disabled }, collectProgramDiagnostics, reportCompilationError,
+      collectProgramDiagnostics, reportCompilationError,
     });
     expect(collectProgramDiagnostics).toHaveBeenCalledExactlyOnceWith(program, compiler, disabled);
     expect(reportCompilationError).toHaveBeenCalledOnce();
@@ -71,16 +71,15 @@ describe('Angular compilation patch', () => {
   });
 
   it('refreshes the test program when a new Angular component has no cached emit', () => {
-    const refreshBranch = findNode(node => ts.isIfStatement(node) && node.expression.getText(source) === 'testWatchMode && !fileEmitter(id) && code.includes("@Component")');
+    const refreshBranch = findNode(node => ts.isIfStatement(node) && node.expression.getText(source) === 'ctx.testWatchMode && !fileEmitter(id) && code.includes("@Component")');
     const performCompilation = vi.fn().mockResolvedValue(undefined);
     const invalidateFsCaches = vi.fn();
     const invalidateTsconfigCaches = vi.fn();
     runInNewContext(refreshBranch.getText(source), {
-      testWatchMode: true,
+      ctx: { testWatchMode: true, resolvedConfig: {} },
       fileEmitter: () => undefined,
       code: '@Component({}) class NewPage {}',
       id: resolve('src/features/new/new.page.ts'),
-      resolvedConfig: {},
       performCompilation,
       invalidateFsCaches,
       invalidateTsconfigCaches,

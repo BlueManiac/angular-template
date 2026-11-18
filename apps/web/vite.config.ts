@@ -31,6 +31,7 @@ const outputDirectory = fileURLToPath(new URL('../../dist/web/', import.meta.url
 
 export default defineConfig(({ command }) => {
   const devServerState = watchtowerServerPlugin(viteInputSnapshot);
+  const nitroOutputDirectory = `${outputDirectory}${command === 'serve' ? '.dev' : 'analog'}`;
   return {
     build: {
       outDir: `${outputDirectory}client`,
@@ -55,12 +56,14 @@ export default defineConfig(({ command }) => {
       angularPlugin(),
       nitroPlugin({
         ...agentDevServerNitroDiagnostics(devServerState.serverDiagnostics),
+        preset: 'bun',
+        nodeModulesDirs: [fileURLToPath(new URL('./node_modules/', import.meta.url))],
         analog: { ssrBuildDir: `${outputDirectory}ssr` },
-        buildDir: `${outputDirectory}.nitro`,
+        buildDir: `${outputDirectory}${command === 'serve' ? '.nitro-dev' : '.nitro'}`,
         output: {
-          dir: `${outputDirectory}analog`,
-          serverDir: `${outputDirectory}analog/server`,
-          publicDir: `${outputDirectory}analog/public`,
+          dir: nitroOutputDirectory,
+          serverDir: `${nitroOutputDirectory}/server`,
+          publicDir: `${nitroOutputDirectory}/public`,
         },
       }),
     ],

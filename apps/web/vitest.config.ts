@@ -47,6 +47,7 @@ export default defineConfig({
         test: {
           name: 'component',
           environment: 'happy-dom',
+          pool: 'threads',
           setupFiles: ['./src/test/setup.ts'],
           include: ['src/**/*.spec.ts'],
           exclude: ['src/**/*.browser.spec.ts'],

@@ -41,7 +41,6 @@ export default defineConfig({
         directories: ['src'],
         files: [
           ...toolingFiles,
-          'package.json',
           'eslint.config.mjs',
           'tsconfig.json',
           'tsconfig.app.json',
