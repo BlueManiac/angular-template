@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { relative } from 'node:path';
+import { projectPath } from './paths.ts';
 import { requestServiceCheck } from './input-revisions.ts';
 import { serviceStateFile, type ServiceStatus } from './service-storage.ts';
 import type { StatusReporter } from './types.ts';
@@ -112,7 +112,7 @@ async function inspectService(serviceName: string, revisionForService: () => str
 
     return {
       service: serviceName,
-      stateFile: relative(process.cwd(), stateFile),
+      stateFile: projectPath(process.cwd(), stateFile),
       status,
       available,
       pid: state.server.pid,
@@ -126,7 +126,7 @@ async function inspectService(serviceName: string, revisionForService: () => str
     const saved = await readFile(stateFile, 'utf8').then(text => parseState(JSON.parse(text))).catch(() => undefined);
     return {
       service: serviceName,
-      stateFile: relative(process.cwd(), stateFile),
+      stateFile: projectPath(process.cwd(), stateFile),
       status: 'error',
       available: false,
       ...(saved?.diagnostics.length ? { diagnostics: saved.diagnostics.length, diagnosticMessages: saved.diagnostics } : {}),

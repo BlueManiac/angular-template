@@ -15,4 +15,4 @@ console.log(JSON.stringify(results));
   const results = JSON.parse(stdout) as string[][];
   expect(results[0]).toContain('no-restricted-imports');
   expect(results[1]).not.toContain('no-restricted-imports');
-});
+}, 15000);

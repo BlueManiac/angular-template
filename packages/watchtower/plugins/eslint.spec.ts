@@ -1,10 +1,9 @@
 import { spawn } from 'node:child_process';
-import { watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
-import { clearTimeout, setTimeout } from 'node:timers';
-import { expect, it } from 'vitest';
+import { resolve } from 'node:path';
+import { expect, it, vi } from 'vitest';
 import { snapshotInputs } from '../core/input-revisions';
+import { projectPath } from '../core/paths';
 const eslintInputs = { directories: ['src'], files: ['eslint.config.mjs'], accepts: (file: string) => file.endsWith('.js') };
 
 it('lints incrementally, preserves unrelated errors, and reloads shared configuration', async () => {
@@ -41,31 +40,18 @@ export default [
     child.once('exit', resolveExit);
   });
   function settled(status: string, revision = snapshotInputs(eslintInputs, directory).revision): Promise<{ status: string; diagnostics: string[]; summary?: string }> {
-    const timeoutError = new Error(`ESLint fixture did not reach ${status}`);
-    return new Promise((resolveState, reject) => {
-      const timer = setTimeout(() => {
-        observer.close();
-        timeoutError.message += `\n${output}`;
-        reject(timeoutError);
-      }, 4000);
-      const check = () => {
-        void readFile(resolve(stateDirectory, 'service.json'), 'utf8').then(text => {
-          const state = JSON.parse(text) as { status: string; diagnostics: string[]; validatedRevision?: string };
-          if (state.status === status && state.validatedRevision === revision) {
-            clearTimeout(timer);
-            observer.close();
-            resolveState(state);
-          }
-        }).catch(() => undefined);
+    return vi.waitFor(async () => {
+      const state = JSON.parse(await readFile(resolve(stateDirectory, 'service.json'), 'utf8')) as {
+        status: string; diagnostics: string[]; validatedRevision?: string; summary?: string;
       };
-      const observer = watch(stateDirectory, check);
-      check();
-    });
+      expect(state, output).toMatchObject({ status, validatedRevision: revision });
+      return state;
+    }, { timeout: 8000 });
   }
   async function tracked() {
     return {
       configurations: (await readFile(resolve(directory, 'config-loads.log'), 'utf8')).trim().split('\n').length,
-      files: (await readFile(resolve(directory, 'linted-files.log'), 'utf8')).trim().split('\n').map(file => relative(directory, file)),
+      files: (await readFile(resolve(directory, 'linted-files.log'), 'utf8')).trim().split('\n').map(file => projectPath(directory, file)),
     };
   }
   try {

@@ -160,6 +160,8 @@ Node.js types. [`tsconfig.spec.json`](tsconfig.spec.json) adds its colocated tes
 
 - `index.ts`: public library exports; `cli.ts`: configuration and command routing.
 - `core/`: runner, launcher lifecycle, contracts, input snapshots, state, and status.
+  Windows and POSIX process spawning and shutdown live in `processes-windows.ts`
+  and `processes-posix.ts`; the launcher owns shared registration and logging.
 - `plugins/`: standalone TypeScript, ESLint, and Stylelint checks.
 - `plugins-vite/`: `server/` for the server plugin and Nitro diagnostics, `client/` for the browser plugin/protocol/observer, and `angular/` for the compilation adapter.
 - `plugins-vitest/`: Vitest reporter integration.
@@ -248,7 +250,7 @@ directly, preserving structured test/Vite diagnostics as well as lint strings.
 The existing numeric `diagnostics` field is retained. Timeout/error records also
 include saved diagnostics when available.
 
-For a missing subset, run `bun --watch node_modules/.bin/watchtower watch <names...>`.
+For a missing subset, run `bun run watchtower <names...>` from the app directory.
 Never start another instance of a live service; the runner checks registered PIDs
 and rejects duplicates.
 
@@ -261,8 +263,8 @@ PIDs; environment variables such as `AGENT_DEV_SERVER` are inherited.
 Starting a fresh session with no configured services running clears the previous
 launcher log under the startup lock. Attaching to live services or recovering
 only a missing subset preserves the current session's output.
-Use `bun node_modules/.bin/watchtower status` for inspection without automatic
-startup.
+From `apps/web`, use `bun ../../packages/watchtower/cli.ts status` for inspection
+without automatic startup.
 
 Both startup commands share this lock and can run in either order or concurrently.
 `watchtower:watch` starts only missing services through the same background
@@ -289,22 +291,28 @@ running and their output visible.
 
 `watchtower:stop` shuts down all configured services regardless of which startup
 command launched them. It shares the startup lock, deduplicates service PIDs,
-and uses `.watchtower/launchers/` ownership records to stop launcher child groups.
-It allows five seconds for graceful shutdown before force-stopping remaining
-registered processes, with a bounded timeout. Repeated stop calls are safe;
+and uses `.watchtower/launchers/` ownership records to stop launcher child trees.
+On Unix it allows five seconds for graceful shutdown before forcing termination.
+On Windows it force-stops recorded trees only if their PIDs still refer to
+processes that predate the ownership record. On startup, a PID that belongs to
+a newer process does not prevent the service from restarting. If a PID is
+skipped, check its ownership before stopping anything manually. Repeated stop calls are safe;
 diagnostic state and logs are retained. A subsequent `watchtower` or
 `watchtower:watch` starts the services again.
 Successful shutdown lists each previously live service with its PID and any live
 launchers stopped. If none were running, it reports `nothing to stop` instead of
 claiming services were stopped. Shared service PIDs are still signaled only once.
 
-The normal three plugins share a PID. A process restart restarts all plugins in
-that process, not Vite or Vitest; ordinary diagnostic failures stay isolated and
-recover on subsequent relevant edits. Bun's runtime watch mode reloads config and
-imported runner/plugin code. Application files use incremental checks instead.
+The normal three plugins share a PID. They watch application inputs for
+incremental checks, not Watchtower's own source. A process restart restarts all
+plugins in that process, not Vite or Vitest; ordinary diagnostic failures stay
+isolated and recover on subsequent relevant edits. Restart Watchtower to load
+changes to its code or to `watchtower.config.ts`.
+Windows background services do not open console windows; use `bun run dev` to
+follow their output in your current terminal.
 External command changes take effect when the launcher is restarted. One child
 exiting does not stop external peers; stopping a background launcher intentionally
-shuts down only the child process groups it started. Stopping the foreground
+shuts down only the child process trees it started. Stopping the foreground
 `watchtower:watch` command instead shuts down all configured services.
 
 ## Configuration And Plugins

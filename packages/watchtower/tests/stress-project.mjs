@@ -1,8 +1,11 @@
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 
 export async function createStressProject(root, packageRoot) {
-  const source = file => JSON.stringify(resolve(packageRoot, file));
+  const source = file => JSON.stringify(pathToFileURL(resolve(packageRoot, file)).href);
+  const executablePath = file => JSON.stringify(resolve(packageRoot, file));
   const files = {
     'package.json': JSON.stringify({ name: 'watchtower-stress-fixture', private: true, type: 'module' }),
     'tsconfig.json': JSON.stringify({
@@ -37,8 +40,8 @@ export default defineConfig({
     stylelintPlugin({ configFile: 'stylelint.config.json', files: 'src/**/*.css', inputs }),
   ],
   externalServices: [
-    { name: 'vite', command: [${JSON.stringify(globalThis.Bun.which('bun'))}, ${source('tests/stress-vite.mjs')}], snapshot },
-    { name: 'vitest', command: [${JSON.stringify(globalThis.Bun.which('bun'))}, ${source('node_modules/vitest/vitest.mjs')}, '--watch'], snapshot },
+    { name: 'vite', command: [${JSON.stringify(process.execPath)}, ${executablePath('tests/stress-vite.mjs')}], snapshot },
+    { name: 'vitest', command: [${JSON.stringify(process.execPath)}, ${executablePath('node_modules/vitest/vitest.mjs')}, '--watch'], snapshot },
   ],
   debounceMs: 50,
 });
@@ -55,6 +58,6 @@ export default defineConfig({
 `,
   };
   await mkdir(resolve(root, 'src'));
-  await symlink(resolve(packageRoot, 'node_modules'), resolve(root, 'node_modules'), 'dir');
+  await symlink(resolve(packageRoot, 'node_modules'), resolve(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   await Promise.all(Object.entries(files).map(([file, content]) => writeFile(resolve(root, file), content)));
 }

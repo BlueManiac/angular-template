@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
-import { watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
-import { clearTimeout, setTimeout } from 'node:timers';
-import { expect, it } from 'vitest';
+import { resolve } from 'node:path';
+import { expect, it, vi } from 'vitest';
 import { snapshotInputs } from '../core/input-revisions';
+import { stopProcessTree } from '../core/launcher';
+import { projectPath } from '../core/paths';
 const stylelintInputs = { directories: ['src'], files: ['stylelint.config.json'], accepts: (file: string) => file.endsWith('.css') };
 
 it('isolates CSS checks, retains unrelated errors, reloads config and runtime code', async () => {
@@ -35,7 +35,9 @@ export default stylelint.createPlugin(rule.ruleName, rule);
   const checker = new URL('./stylelint.ts', import.meta.url).href;
   const runtime = (version: number) => `import { runWatchtower } from '${runner}';\nimport { stylelintPlugin } from '${checker}';\nawait runWatchtower({ plugins: [stylelintPlugin({ configFile: 'stylelint.config.json', files: 'src/**/*.css', inputs: { directories: ['src'], files: ['stylelint.config.json'], accepts: file => file.endsWith('.css') } })] });\nconsole.log('Runtime version ${version}');\n`;
   await writeFile(entry, runtime(1));
-  const child = spawn('bun', ['--watch', entry], { cwd: directory, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('bun', ['--watch', entry], {
+    cwd: directory, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk: Buffer) => { output += chunk.toString(); });
@@ -45,28 +47,16 @@ export default stylelint.createPlugin(rule.ruleName, rule);
   });
   function settled(status: string, runtimeVersion = 1, minimumChecks = 0): Promise<{ diagnostics: string[]; summary?: string }> {
     const revision = snapshotInputs(stylelintInputs, directory).revision;
-    return new Promise((resolveState, reject) => {
-      const timer = setTimeout(() => {
-        observer.close();
-        reject(new Error(`Stylelint fixture did not reach ${status}\n${output}`));
-      }, 5000);
-      const check = () => {
-        void readFile(resolve(stateDirectory, 'service.json'), 'utf8').then(async text => {
-          const state = JSON.parse(text) as { status: string; validatedRevision?: string; diagnostics: string[] };
-          const checks = minimumChecks > 0 ? (await tracked()).length : 0;
-          if (state.status === status && state.validatedRevision === revision && output.includes(`Runtime version ${runtimeVersion}`) && checks >= minimumChecks) {
-            clearTimeout(timer);
-            observer.close();
-            resolveState(state);
-          }
-        }).catch(() => undefined);
-      };
-      const observer = watch(stateDirectory, check);
-      check();
-    });
+    return vi.waitFor(async () => {
+      const state = JSON.parse(await readFile(resolve(stateDirectory, 'service.json'), 'utf8')) as { diagnostics: string[]; summary?: string };
+      expect(state, output).toMatchObject({ status, validatedRevision: revision });
+      expect(output).toContain(`Runtime version ${runtimeVersion}`);
+      if (minimumChecks > 0) expect((await tracked()).length).toBeGreaterThanOrEqual(minimumChecks);
+      return state;
+    }, { timeout: 5000 });
   }
   const tracked = async () => (await readFile(resolve(directory, 'linted-files.log'), 'utf8'))
-    .trim().split('\n').map(file => relative(directory, file));
+    .trim().split('\n').map(file => projectPath(directory, file));
   try {
     expect((await settled('ready')).summary).toBe('2 files');
     const initial = await tracked();
@@ -104,7 +94,7 @@ export default stylelint.createPlugin(rule.ruleName, rule);
     await settled('ready', 2, beforeReload.length + 2);
     expect((await tracked()).slice(beforeReload.length).sort()).toEqual(['src/other.css', 'src/probe.css']);
   } finally {
-    if (child.pid) process.kill(-child.pid, 'SIGTERM');
+    if (child.pid) await stopProcessTree(child.pid);
     await exited;
     await rm(directory, { recursive: true, force: true });
   }

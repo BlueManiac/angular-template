@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, statSync, watch } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync, statSync, watch } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { serviceStateFile } from './service-storage.ts';
+import { replaceStateFile, serviceStateFile } from './service-storage.ts';
 
 export type InputDefinition = {
   directories: readonly string[];
@@ -36,8 +36,14 @@ export function snapshotInputs(definition: InputDefinition, root = process.cwd()
   const inputs = new Map<string, string>();
   for (const file of [...new Set(files)].sort()) {
     try {
-      const stat = statSync(resolve(root, file), { bigint: true });
-      inputs.set(file, `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`);
+      const path = resolve(root, file);
+      if (process.platform === 'win32') {
+        // Windows file timestamps can settle after a write, and the readers may use different runtimes.
+        inputs.set(file, createHash('sha256').update(readFileSync(path)).digest('hex'));
+      } else {
+        const stat = statSync(path, { bigint: true });
+        inputs.set(file, `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`);
+      }
     } catch (error: unknown) {
       if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') {
         throw error;
@@ -53,7 +59,7 @@ export async function requestServiceCheck(serviceName: string, revision: string)
   const file = resolve(dirname(serviceStateFile(serviceName)), 'check.json');
   const temporary = `${file}.${process.pid}.tmp`;
   await writeFile(temporary, JSON.stringify({ revision }));
-  await rename(temporary, file);
+  await replaceStateFile(temporary, file);
 }
 
 export async function watchServiceChecks(serviceName: string, check: () => void | Promise<void>): Promise<() => void> {

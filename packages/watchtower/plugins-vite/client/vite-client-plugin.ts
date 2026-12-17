@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, relative, resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { projectPath } from '../../core/paths.ts';
+import { replaceStateFile } from '../../core/service-storage.ts';
 import { fileURLToPath } from 'node:url';
 import { transformWithOxc, type Plugin, type WebSocketClient } from 'vite';
 import { parseClientReport, type ClientReport } from './client-protocol.ts';
@@ -72,7 +74,7 @@ export function watchtowerClientPlugin(accepts: (file: string) => boolean): Plug
       await mkdir(dirname(stateFile), { recursive: true });
       const temporary = `${stateFile}.${process.pid}.tmp`;
       await writeFile(temporary, `${snapshot}\n`);
-      await rename(temporary, stateFile);
+      await replaceStateFile(temporary, stateFile);
     });
     return publication.writes;
   }
@@ -169,7 +171,7 @@ export function watchtowerClientPlugin(accepts: (file: string) => boolean): Plug
         if (report) record(report, connection);
       };
       const onSource = (_event: string, file: string) => {
-        const path = relative(server.config.root, file).split('\\').join('/');
+        const path = projectPath(server.config.root, file);
         if (!active || !accepts(path)) return;
         state.generation = randomUUID();
         for (const client of Object.values(state.clients)) { client.coverage = 'unknown'; client.issues = []; }

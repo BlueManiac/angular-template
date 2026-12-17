@@ -4,9 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "watchtower": "watchtower check",
-    "watchtower:watch": "watchtower up",
-    "watchtower:stop": "watchtower stop",
+    "watchtower": "bun ../../packages/watchtower/cli.ts check",
+    "watchtower:watch": "bun ../../packages/watchtower/cli.ts up",
+    "watchtower:stop": "bun ../../packages/watchtower/cli.ts stop",
     "build": "vite build",
     "lint": "eslint . && stylelint 'src/**/*.css'",
     "stylelint": "stylelint 'src/**/*.css'",

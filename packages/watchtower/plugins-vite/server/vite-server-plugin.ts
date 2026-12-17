@@ -1,7 +1,8 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, relative, resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { createLogger, type LogErrorOptions, type Logger, type Plugin } from 'vite';
-import { serviceStateFile } from '../../core/service-storage.ts';
+import { projectPath } from '../../core/paths.ts';
+import { replaceStateFile, serviceStateFile } from '../../core/service-storage.ts';
 import type { InputSnapshot } from '../../core/types.ts';
 
 type ServerState = {
@@ -116,7 +117,7 @@ function persistRuntimeState(runtime: DevStateRuntime): void {
       await mkdir(stateDirectory, { recursive: true });
       const temporaryFile = `${stateFile}.${process.pid}.tmp`;
       await writeFile(temporaryFile, `${snapshot}\n`);
-      await rename(temporaryFile, stateFile);
+      await replaceStateFile(temporaryFile, stateFile);
     });
 }
 
@@ -218,7 +219,7 @@ export function watchtowerServerPlugin(snapshot: () => InputSnapshot) {
     const primaryDiagnostic = diagnosticLines[0];
     const match = primaryDiagnostic?.match(/^(.*):(\d+):(\d+): (.*)$/);
     const errorFile = errorId.split(/[?#]/, 1)[0] ?? errorId;
-    const file = relative(process.cwd(), match?.[1] ?? errorFile);
+    const file = projectPath(process.cwd(), match?.[1] ?? errorFile);
     const kind = runtime.transformTargets.get(errorFile) ?? runtime.transformTargets.get(resolve(errorFile)) ?? 'compilation-error';
     const diagnostic: ViteDiagnostic = match
       ? {
@@ -246,7 +247,7 @@ export function watchtowerServerPlugin(snapshot: () => InputSnapshot) {
     recordDiagnostic({
       kind: 'server-compilation-error',
       ...diagnostic,
-      file: relative(process.cwd(), diagnostic.file),
+      file: projectPath(process.cwd(), diagnostic.file),
       occurredAt: new Date().toISOString(),
     });
   }
@@ -290,7 +291,7 @@ export function watchtowerServerPlugin(snapshot: () => InputSnapshot) {
     },
     transform(_code, id, options) {
       const errorFile = id.split(/[?#]/, 1)[0] ?? id;
-      const file = relative(process.cwd(), errorFile);
+      const file = projectPath(process.cwd(), errorFile);
       const kind = options?.ssr ? 'server-compilation-error' : 'client-compilation-error';
       runtime.transformTargets.set(errorFile, kind);
       const previousCount = state.diagnostics.length;

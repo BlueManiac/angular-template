@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { relative, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { watchServiceChecks } from './input-revisions.ts';
+import { projectPath } from './paths.ts';
+import { isProcessLive } from './process-liveness.ts';
+import { verifyWindowsOwners } from './processes-windows.ts';
 import { persistServiceState, serviceStateFile, type ServiceState } from './service-storage.ts';
 import type { InputSnapshot, WatchtowerConfig, WatchtowerPlugin } from './types.ts';
 
@@ -9,16 +12,7 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function live(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function serviceProcessId(name: string): Promise<number | undefined> {
+export async function serviceProcess(name: string): Promise<{ pid: number; heartbeatAt?: string } | undefined> {
   let saved: unknown;
   try {
     saved = JSON.parse(await readFile(serviceStateFile(name), 'utf8'));
@@ -28,18 +22,23 @@ export async function serviceProcessId(name: string): Promise<number | undefined
   }
   if (saved && typeof saved === 'object' && 'server' in saved && saved.server && typeof saved.server === 'object'
     && 'pid' in saved.server && typeof saved.server.pid === 'number' && Number.isInteger(saved.server.pid) && saved.server.pid > 0) {
-    return live(saved.server.pid) ? saved.server.pid : undefined;
+    if (!isProcessLive(saved.server.pid)) return undefined;
+    const heartbeatAt = 'heartbeatAt' in saved.server ? saved.server.heartbeatAt : undefined;
+    return { pid: saved.server.pid, ...(typeof heartbeatAt === 'string' ? { heartbeatAt } : {}) };
   }
   throw new Error(`Invalid ${name} service ownership state`);
 }
 
-async function ensureAvailable(name: string): Promise<void> {
-  const pid = await serviceProcessId(name);
-  if (pid !== undefined && pid !== process.pid) throw new Error(`${name} already has a live service (PID ${pid})`);
+export async function serviceProcessIds(names: readonly string[]): Promise<(number | undefined)[]> {
+  const owners = await Promise.all(names.map(serviceProcess));
+  if (process.platform === 'win32') return verifyWindowsOwners(owners);
+  return owners.map(owner => owner?.pid);
 }
 
 export async function assertServicesAvailable(names: string[]): Promise<void> {
-  await Promise.all(names.map(ensureAvailable));
+  const owners = await serviceProcessIds(names);
+  const index = owners.findIndex(pid => pid !== undefined && pid !== process.pid);
+  if (index !== -1) throw new Error(`${names[index]} already has a live service (PID ${owners[index]})`);
 }
 
 export async function startWatchtower(config: WatchtowerConfig) {
@@ -154,7 +153,7 @@ export async function startWatchtower(config: WatchtowerConfig) {
     }
     for (const service of services) {
       if (events.some(event => {
-        const file = relative(root, event.path).split('\\').join('/');
+        const file = projectPath(root, event.path);
         return service.plugin.accepts?.(file) ?? (service.validated?.files.has(file) || readInputs(service)?.files.has(file) || false);
       })) schedule(service);
     }

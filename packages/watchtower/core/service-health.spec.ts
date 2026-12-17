@@ -3,8 +3,9 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clearTimeout, setTimeout } from 'node:timers';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { snapshotInputs } from './input-revisions';
+import { replaceStateFile } from './service-storage';
 
 let directory: string;
 const script = fileURLToPath(new URL('../cli.ts', import.meta.url));
@@ -18,7 +19,7 @@ async function state(status: string, pid = process.pid, revision = snapshotInput
     server: { pid, heartbeatAt: new Date().toISOString(), ...(details.url ? { url: details.url } : {}) },
     diagnostics, ...(details.summary !== undefined ? { summary: details.summary } : {}),
   }));
-  await rename(temporary, file);
+  await replaceStateFile(temporary, file);
 }
 
 function inspect(json = true, service: string | string[] = 'probe') {
@@ -70,19 +71,14 @@ describe('service status settling', () => {
   it('does not return old ready state before a debounced compilation begins', async () => {
     await state('ready');
     await writeFile(resolve(directory, 'src/probe.ts'), 'export const probe = "changed";');
-    const { child, completed } = inspect();
-    const scheduled = new Promise<void>((resolvePromise, reject) => {
-      child.once('spawn', () => {
-        setTimeout(() => {
-          void state('pending').then(() => {
-            setTimeout(() => { void state('degraded').then(resolvePromise, reject); }, 600);
-          }, reject);
-        }, 200);
-      });
-    });
+    const { completed } = inspect();
+    const checkFile = resolve(directory, '.watchtower/probe/check.json');
+    await vi.waitFor(async () => {
+      expect(JSON.parse(await readFile(checkFile, 'utf8'))).toEqual({ revision: snapshotInputs(fixtureInputs, directory).revision });
+    }, { timeout: 3000 });
+    await state('pending');
+    await state('degraded');
     const result = await completed;
-    await scheduled;
-    expect(JSON.parse(await readFile(resolve(directory, '.watchtower/probe/check.json'), 'utf8'))).toEqual({ revision: snapshotInputs(fixtureInputs, directory).revision });
     expect(result.code).toBe(1);
     expect(JSON.parse(result.output)).toMatchObject({ status: 'degraded', diagnostics: 1, diagnosticMessages: ['probe failed'] });
   });

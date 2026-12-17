@@ -1,15 +1,68 @@
 import { execFile, spawn } from 'node:child_process';
 import { watch } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { inputMatches, snapshotInputs } from './input-revisions';
+import { stopProcessTree } from './launcher';
 import { typecheckPlugin } from '../plugins/typecheck';
 
 const fixtureInputs = { directories: ['src'], files: ['watchtower.config.ts'] };
+const windows = process.platform === 'win32';
+
+it.skipIf(!windows)('leaves a reused PID alone and starts a replacement service', async () => {
+  await mkdir('.agent', { recursive: true });
+  const directory = await mkdtemp(resolve('.agent/watchtower-stale-pid-spec-'));
+  const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
+  const recordedAt = Date.now() - 60_000;
+  const execute = promisify(execFile);
+  const child = spawn('bun', ['--eval', 'setInterval(() => {}, 1000)'], {
+    cwd: directory, windowsHide: true, stdio: 'ignore',
+  });
+  const exited = new Promise<void>((done, reject) => {
+    child.once('error', reject);
+    child.once('exit', () => done());
+  });
+  try {
+    const pid = child.pid;
+    if (!pid) throw new Error('Unrelated fixture process did not spawn');
+    await mkdir(resolve(directory, '.watchtower/launchers'), { recursive: true });
+    await mkdir(resolve(directory, '.watchtower/probe'), { recursive: true });
+    await writeFile(resolve(directory, 'watchtower.config.ts'), `
+export default { plugins: [{
+  name: 'probe',
+  snapshot: () => ({ revision: 'probe', files: new Map() }),
+  check: () => ({ status: 'ready', diagnostics: [] }),
+}] };
+`);
+    await writeFile(resolve(directory, `.watchtower/launchers/${pid}.json`), JSON.stringify({ pid, root: directory, groups: [pid], recordedAt }));
+    const stateFile = resolve(directory, '.watchtower/probe/service.json');
+    await writeFile(stateFile, JSON.stringify({
+      status: 'ready', updatedAt: new Date(recordedAt).toISOString(), diagnostics: [], validatedRevision: 'probe',
+      server: { pid, heartbeatAt: new Date(recordedAt).toISOString() },
+    }));
+    const result = await execute('bun', [cli, 'stop'], { cwd: directory, windowsHide: true });
+    expect(result.stderr).toContain(`skipped PID ${pid}`);
+    expect(result.stdout).toBe('');
+    expect(() => process.kill(pid, 0)).not.toThrow();
+    expect(await readdir(resolve(directory, '.watchtower/launchers'))).toEqual([]);
+    try {
+      const check = await execute('bun', [cli, 'check'], { cwd: directory, windowsHide: true });
+      expect(check.stdout).toContain('1/1 services ready');
+      expect(JSON.parse(await readFile(stateFile, 'utf8')).server.pid).not.toBe(pid);
+      expect(() => process.kill(pid, 0)).not.toThrow();
+    } finally {
+      await execute('bun', [cli, 'stop'], { cwd: directory, windowsHide: true });
+    }
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await exited;
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30000);
 
 it('fingerprints declared inputs independently of service names and source layout', async () => {
   await mkdir('.agent', { recursive: true });
@@ -19,6 +72,16 @@ it('fingerprints declared inputs independently of service names and source layou
     await mkdir(resolve(directory, 'feature'));
     await writeFile(resolve(directory, 'feature/owned.txt'), 'first');
     const initial = snapshotInputs(inputs, directory);
+    if (windows) {
+      const file = resolve(directory, 'feature/owned.txt');
+      const timestamp = new Date('2020-01-01T00:00:00Z');
+      await utimes(file, timestamp, timestamp);
+      expect(snapshotInputs(inputs, directory).revision).toBe(initial.revision);
+      await writeFile(file, 'other');
+      await utimes(file, timestamp, timestamp);
+      expect(snapshotInputs(inputs, directory).revision).not.toBe(initial.revision);
+      await writeFile(file, 'first');
+    }
     expect(initial.files.get('custom.json')).toBe('missing');
     expect(inputMatches(inputs, 'custom.json')).toBe(true);
     expect(inputMatches(inputs, 'feature/ignored.ts')).toBe(false);
@@ -108,24 +171,13 @@ export default { debounceMs: 10, plugins: [typecheckPlugin({ tsconfig: 'tsconfig
   function settled(name: string, status: string): Promise<{ server: { pid: number }; diagnostics: string[]; summary?: string }> {
     const stateDirectory = resolve(directory, '.watchtower', name);
     const revision = snapshotInputs(name === 'typecheck' ? { ...fixtureInputs, files: ['watchtower.config.ts', 'tsconfig.json'], accepts: file => file.endsWith('.ts') } : { ...fixtureInputs, accepts: file => file.endsWith('.css') }, directory).revision;
-    return new Promise((resolveState, reject) => {
-      const timer = setTimeout(() => {
-        observer.close();
-        reject(new Error(`${name} did not reach ${status}\n${output}`));
-      }, 8000);
-      const check = () => {
-        void readFile(resolve(stateDirectory, 'service.json'), 'utf8').then(text => {
-          const state = JSON.parse(text) as { status: string; validatedRevision?: string; server: { pid: number }; diagnostics: string[] };
-          if (state.status === status && state.validatedRevision === revision) {
-            clearTimeout(timer);
-            observer.close();
-            resolveState(state);
-          }
-        }).catch(() => undefined);
+    return vi.waitFor(async () => {
+      const state = JSON.parse(await readFile(resolve(stateDirectory, 'service.json'), 'utf8')) as {
+        status: string; validatedRevision?: string; server: { pid: number }; diagnostics: string[]; summary?: string;
       };
-      const observer = watch(stateDirectory, check);
-      check();
-    });
+      expect(state, output).toMatchObject({ status, validatedRevision: revision });
+      return state;
+    }, { timeout: 8000 });
   }
   const checks = () => readFile(resolve(directory, 'checks.log'), 'utf8');
   try {
@@ -228,21 +280,11 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
   function settled(name: string): Promise<{ server: { pid: number } }> {
     const stateDirectory = resolve(directory, '.watchtower', name);
     const revision = snapshotInputs(fixtureInputs, directory).revision;
-    return new Promise((resolveState, reject) => {
-      const timer = setTimeout(() => { observer.close(); reject(new Error(`Launcher did not ready ${name}\n${output}`)); }, 8000);
-      const check = () => {
-        void readFile(resolve(stateDirectory, 'service.json'), 'utf8').then(text => {
-          const state = JSON.parse(text) as { status: string; validatedRevision?: string; server: { pid: number } };
-          if (state.status === 'ready' && state.validatedRevision === revision) {
-            clearTimeout(timer);
-            observer.close();
-            resolveState(state);
-          }
-        }).catch(() => undefined);
-      };
-      const observer = watch(stateDirectory, check);
-      check();
-    });
+    return vi.waitFor(async () => {
+      const state = JSON.parse(await readFile(resolve(stateDirectory, 'service.json'), 'utf8')) as { server: { pid: number } };
+      expect(state, output).toMatchObject({ status: 'ready', validatedRevision: revision });
+      return state;
+    }, { timeout: 8000 });
   }
   try {
     const [probe, service] = await Promise.all([settled('probe'), settled('external')]);
@@ -269,29 +311,34 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
       const states = recovered.stdout.trim().split('\n').map(line => JSON.parse(line) as { service: string; pid: number; status: string });
       expect(states.find(state => state.service === 'probe')).toMatchObject({ pid: probe.server.pid, status: 'ready' });
       expect(states.find(state => state.service === 'external')).toMatchObject({ pid: replacement.server.pid, status: 'ready' });
-      partial.kill('SIGINT');
+      if (windows) await stopProcessTree(partial.pid!);
+      else partial.kill('SIGINT');
       await partialExited;
       expect(() => process.kill(replacement.server.pid, 0)).toThrow();
       expect(() => process.kill(probe.server.pid, 0)).not.toThrow();
     } finally {
-      if (partial.exitCode === null && partial.signalCode === null) partial.kill('SIGTERM');
+      if (partial.pid && partial.exitCode === null && partial.signalCode === null) {
+        if (windows) await stopProcessTree(partial.pid);
+        else partial.kill('SIGTERM');
+      }
       await partialExited;
     }
     const revision = snapshotInputs(fixtureInputs, directory).revision;
     const configFile = resolve(directory, 'watchtower.config.ts');
     await writeFile(configFile, `${await readFile(configFile, 'utf8')}\n`);
     expect(snapshotInputs(fixtureInputs, directory).revision).not.toBe(revision);
-    await settled('probe');
+    const restarted = await settled('probe');
     const stoppedOutput = (await execute('bun', [cli, 'stop'], { cwd: directory })).stdout;
-    expect(stoppedOutput).toContain(`Watchtower: stopped probe (PID ${probe.server.pid})`);
+    expect(stoppedOutput).toContain(`Watchtower: stopped probe (PID ${restarted.server.pid})`);
     expect(stoppedOutput).not.toContain('Watchtower: stopped external');
     expect(stoppedOutput).toContain('Watchtower: stopped launchers');
     await exited;
+    expect(() => process.kill(restarted.server.pid, 0)).toThrow();
     expect(() => process.kill(probe.server.pid, 0)).toThrow();
     expect(await readdir(resolve(directory, '.watchtower/launchers'))).toEqual([]);
     expect((await execute('bun', [cli, 'stop'], { cwd: directory })).stdout).toBe('Watchtower: nothing to stop; no configured services or launchers are running\n');
   } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    await promisify(execFile)('bun', [cli, 'stop'], { cwd: directory });
     await exited;
     await rm(directory, { recursive: true, force: true });
   }
@@ -304,7 +351,7 @@ it('starts opt-in external services only when selected, reuses them and stops th
   const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
   const inputsUrl = new URL('./input-revisions.ts', import.meta.url).href;
   const stateUrl = new URL('./service-storage.ts', import.meta.url).href;
-  const external = `import { appendFileSync } from 'node:fs';
+  const service = `import { appendFileSync } from 'node:fs';
 import { persistServiceState } from '${stateUrl}';
 import { snapshotInputs } from '${inputsUrl}';
 appendFileSync('optional-starts.log', process.pid + '\\n');
@@ -314,6 +361,8 @@ validatedRevision: snapshotInputs(${JSON.stringify(fixtureInputs)}).revision,
 server: { pid: process.pid, heartbeatAt: now }, diagnostics: [] });
 setInterval(() => {}, 1000);
 process.once('SIGTERM', () => process.exit(0));`;
+  const external = `const child = Bun.spawn([process.execPath, '--eval', ${JSON.stringify(service)}], { stdout: 'inherit', stderr: 'inherit' });
+await child.exited;`;
   await writeFile(resolve(directory, 'watchtower.config.ts'), `import { snapshotInputs } from '${inputsUrl}';
 const snapshot = root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root);
 export default {
@@ -347,7 +396,8 @@ externalServices: [{ name: 'optional', autoStart: false, snapshot, command: ${JS
     expect((await readFile(resolve(directory, 'optional-starts.log'), 'utf8')).trim().split('\n')).toEqual([String(optional[0]!.pid)]);
     expect(await readFile(resolve(directory, '.watchtower/launcher.log'), 'utf8')).toContain('existing-service-output');
     expect(records((await execute('bun', [cli, 'check', '--json'], { cwd: directory })).stdout)).toEqual(initial);
-    foreground.kill('SIGINT');
+    if (windows) await execute('bun', [cli, 'stop'], { cwd: directory });
+    else foreground.kill('SIGINT');
     await exited;
     for (const { pid } of [...initial, ...optional]) expect(() => process.kill(pid, 0)).toThrow();
   } finally {
@@ -368,7 +418,7 @@ import { appendFileSync } from 'node:fs';
 import { snapshotInputs } from '${new URL('./input-revisions.ts', import.meta.url).href}';
 export default { plugins: [{ name: 'probe', snapshot: root => snapshotInputs(${JSON.stringify(fixtureInputs)}, root), check() {
 appendFileSync('starts.log', process.pid + '\\n');
-return { diagnostics: [] };
+return { diagnostics: process.execArgv.includes('--watch') ? ['Unexpected Bun import watcher'] : [] };
 } }] };
 `);
   const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
@@ -415,20 +465,15 @@ return { diagnostics: [] };
       const log = await readFile(logFile, 'utf8');
       expect(log).not.toContain('current-session-output');
       expect(log).toContain('Watchtower: probe ready');
+      expect(log).not.toContain('is not in the project directory and will not be watched');
       expect((await readFile(resolve(directory, 'starts.log'), 'utf8')).trim().split('\n')).toEqual([String(pid)]);
     } finally {
-      if (foreground.exitCode === null && foreground.signalCode === null) foreground.kill('SIGTERM');
+      if (windows) await execute('bun', [cli, 'stop'], { cwd: directory });
+      else if (foreground.exitCode === null && foreground.signalCode === null) foreground.kill('SIGTERM');
       expect(await foregroundExited).toBe(0);
     }
   } finally {
-    if (pid === undefined) {
-      const saved = await readFile(resolve(directory, '.watchtower/probe/service.json'), 'utf8').then(text => JSON.parse(text) as { server: { pid: number } }).catch(() => undefined);
-      pid = saved?.server.pid;
-    }
-    if (pid !== undefined) {
-      try { process.kill(pid, 'SIGTERM'); } catch { pid = undefined; }
-      if (pid !== undefined) await stopped(pid);
-    }
+    await execute('bun', [cli, 'stop'], { cwd: directory });
     await rm(directory, { recursive: true, force: true });
   }
 }, 20000);
@@ -438,7 +483,7 @@ it.each([
   { color: '0', noColor: undefined, expectedColor: '0' },
   { color: undefined, noColor: '1', expectedColor: undefined },
   { color: '3', noColor: undefined, expectedColor: '3' },
-])('preserves background output and color preferences ($color, $noColor) and stops reused peers on Ctrl+C', async ({ color, noColor, expectedColor }) => {
+])('preserves background output and color preferences ($color, $noColor) and stops reused peers', async ({ color, noColor, expectedColor }) => {
   await mkdir('.agent', { recursive: true });
   const directory = await mkdtemp(resolve('.agent/watchtower-attach-spec-'));
   const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
@@ -496,9 +541,11 @@ export default {
     states.splice(0, states.length, ...recoveredStates);
     expect(await readFile(logFile, 'utf8')).toContain('partial-recovery-marker');
     await writeFile(resolve(directory, 'package.json'), JSON.stringify({
-      scripts: { dev: 'bun run watchtower:watch', 'watchtower:watch': `bun ${JSON.stringify(cli)} up` },
+      scripts: { dev: 'bun run watchtower:watch', 'watchtower:watch': `bun "${cli}" up` },
     }));
-    attached = spawn('bun', ['run', 'dev'], { cwd: directory, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    attached = spawn('bun', ['run', 'dev'], {
+      cwd: directory, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     attached.stdout?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
     attached.stderr?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
@@ -530,9 +577,13 @@ export default {
     expect(owners.map(state => state.server.pid)).toEqual(states.map(state => state.pid));
     expect(attached.exitCode).toBeNull();
     if (!attached.pid) throw new Error('Foreground fixture did not start');
-    process.kill(-attached.pid, 'SIGINT');
+    if (windows) {
+      expect((await execute('bun', [cli, 'stop'], { cwd: directory })).stdout).toContain('Watchtower: stopped probe');
+    } else {
+      process.kill(-attached.pid, 'SIGINT');
+      await observed('Watchtower: stopped probe');
+    }
     await exited;
-    await observed('Watchtower: stopped probe');
     for (const state of states) expect(() => process.kill(state.pid, 0)).toThrow();
     expect(await readdir(resolve(directory, '.watchtower/launchers'))).toEqual([]);
   } finally {

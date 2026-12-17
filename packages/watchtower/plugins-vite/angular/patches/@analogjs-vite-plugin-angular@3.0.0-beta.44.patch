@@ -55,6 +55,19 @@ diff --git a/src/lib/ngtsc-compile-plugin.js b/src/lib/ngtsc-compile-plugin.js
  		const writeFileCallback = (_filename, content, _a, _b, sourceFiles) => {
  			if (!sourceFiles?.length) return;
  			const filename = normalizePath(sourceFiles[0].fileName);
+@@ -289,10 +313,10 @@ function ngtscCompilePlugin(ctxOrOptions) {
+ 			const existing = outputFiles.get(filename);
+ 			outputFiles.set(filename, {
+ 				...existing ?? {},
+-				content,
++				content: rewriteWindowsExternalStyles(content),
+ 				dependencies: [],
+ 				errors: metadata.errors,
+ 				warnings: metadata.warnings,
+-				hmrUpdateCode: metadata.hmrUpdateCode,
++				hmrUpdateCode: metadata.hmrUpdateCode && rewriteWindowsExternalStyles(metadata.hmrUpdateCode),
+ 				hmrEligible: metadata.hmrEligible
+ 			});
 @@ -382,6 +406,15 @@ function ngtscCompilePlugin(ctxOrOptions) {
  		configureServer(server) {
  			viteServer = server;
@@ -92,7 +105,7 @@ diff --git a/src/lib/ngtsc-compile-plugin.js b/src/lib/ngtsc-compile-plugin.js
  					}
  				}
  				const hasComponent = code.includes("@Component");
-@@ -757,6 +796,15 @@ function getDiagnosticsForSourceFile(sourceFile, disableTypeChecking, program, a
+@@ -757,6 +796,22 @@ function getDiagnosticsForSourceFile(sourceFile, disableTypeChecking, program, a
  		...angularDiagnostics
  	];
  }
@@ -104,6 +117,13 @@ diff --git a/src/lib/ngtsc-compile-plugin.js b/src/lib/ngtsc-compile-plugin.js
 +		const location = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
 +		return `${diagnostic.file.fileName}:${location.line + 1}:${location.character + 1}: ${message}`;
 +	});
++}
++function rewriteWindowsExternalStyles(code) {
++	if (process.platform !== "win32") return code;
++	// A browser treats a drive prefix as a URL scheme; Vite serves these files via /@fs/.
++	return code.replace(/ɵɵExternalStylesFeature\(\[([^\]\n]*)\]\)/g, (feature) =>
++		feature.replace(/(["'])([a-z]:\/)/gi, "$1/@fs/$2")
++	);
 +}
  //#endregion
  export { createFsWatcherCacheInvalidator, evictDeletedFileMetadata, getFileMetadata, ngtscCompilePlugin };

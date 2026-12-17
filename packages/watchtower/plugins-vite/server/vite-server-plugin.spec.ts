@@ -70,7 +70,7 @@ describe('background Angular compilation status', () => {
     await expectState('pending', []);
     service.setCompilationPending(false);
     await expectState('ready', []);
-    expect(vi.mocked(writeFile).mock.calls.every(([file]) => String(file).includes('.watchtower/vite/'))).toBe(true);
+    expect(vi.mocked(writeFile).mock.calls.every(([file]) => String(file).replaceAll('\\', '/').includes('.watchtower/vite/'))).toBe(true);
   });
 
   it('preserves unrelated diagnostics when a new compilation starts', async () => {

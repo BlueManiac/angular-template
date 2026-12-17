@@ -48,6 +48,8 @@ export default defineConfig({
           name: 'component',
           environment: 'happy-dom',
           pool: 'threads',
+          // Warm disk-cache loads can lose resolution for Angular's inline CSS on Windows.
+          ...(process.platform === 'win32' ? { fsModuleCache: false } : {}),
           setupFiles: ['./src/test/setup.ts'],
           include: ['src/**/*.spec.ts'],
           exclude: ['src/**/*.browser.spec.ts'],

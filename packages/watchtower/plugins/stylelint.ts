@@ -1,13 +1,14 @@
 import { readFile } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import stylelint from 'stylelint';
 import { inputMatches, snapshotInputs, type InputDefinition } from '../core/input-revisions.ts';
+import { projectPath } from '../core/paths.ts';
 import type { WatchtowerPlugin } from '../core/types.ts';
 
 function diagnostics(results: stylelint.LintResult[], severity: 'error' | 'warning'): string[] {
   return results.flatMap(result => [
     ...result.warnings.filter(warning => warning.severity === severity).map(warning =>
-      `${relative(process.cwd(), result.source ?? '')}:${warning.line ?? 1}:${warning.column ?? 1} ${severity} ${warning.rule}: ${warning.text}`),
+      `${projectPath(process.cwd(), result.source ?? '')}:${warning.line ?? 1}:${warning.column ?? 1} ${severity} ${warning.rule}: ${warning.text}`),
     ...(severity === 'error' ? result.invalidOptionWarnings.map(warning => warning.text) : []),
   ]);
 }

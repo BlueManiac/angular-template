@@ -3,17 +3,22 @@ import { closeSync, openSync } from 'node:fs';
 import { mkdir, open, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { assertServicesAvailable, serviceProcessId } from './runner.ts';
+import { isProcessLive } from './process-liveness.ts';
+import { posixProcesses } from './processes-posix.ts';
+import { windowsProcesses } from './processes-windows.ts';
+import { assertServicesAvailable, serviceProcess, serviceProcessIds } from './runner.ts';
 import type { WatchtowerConfig } from './types.ts';
 
 const startupTimeoutMs = 30_000;
+const processes = process.platform === 'win32' ? windowsProcesses : posixProcesses;
+export const stopProcessTree = processes.stopTree;
 
 function wait(): Promise<void> {
   return new Promise(resolveWait => setTimeout(resolveWait, 10));
 }
 
 async function missingServices(names: string[]): Promise<string[]> {
-  const owners = await Promise.all(names.map(serviceProcessId));
+  const owners = await serviceProcessIds(names);
   return names.filter((_name, index) => owners[index] === undefined);
 }
 
@@ -32,9 +37,7 @@ async function withStartupLock<Result>(start: (deadline: number) => Promise<Resu
       if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'EEXIST') throw error;
       const owner: unknown = await readFile(lockFile, 'utf8').then(text => JSON.parse(text) as unknown).catch(() => undefined);
       if (owner && typeof owner === 'object' && 'pid' in owner && typeof owner.pid === 'number' && Number.isInteger(owner.pid) && owner.pid > 0) {
-        let live = true;
-        try { process.kill(owner.pid, 0); } catch { live = false; }
-        if (!live) await unlink(lockFile).catch(() => undefined);
+        if (!isProcessLive(owner.pid)) await unlink(lockFile).catch(() => undefined);
       }
       if (Date.now() >= deadline) throw new Error(`Timed out waiting for Watchtower startup lock: ${lockFile}`, { cause: error });
       await wait();
@@ -63,8 +66,8 @@ export async function ensureWatching(names: string[], cliFile: string, allNames 
     const logFile = resolve('.watchtower/launcher.log');
     if ((await missingServices(allNames)).length === allNames.length) await writeFile(logFile, '');
     const output = openSync(logFile, 'a');
-    const child = spawn('bun', [cliFile, 'start', ...missing], {
-      detached: true,
+    const child = spawn(process.execPath, [cliFile, 'start', ...missing], {
+      ...processes.launcherSpawnOptions,
       stdio: ['ignore', output, output],
       env: {
         ...process.env,
@@ -94,14 +97,15 @@ export async function ensureWatching(names: string[], cliFile: string, allNames 
 
 export async function stopWatching(names: string[]): Promise<void> {
   await withStartupLock(async () => {
-    const owners = await Promise.all(names.map(serviceProcessId));
+    const owners = await Promise.all(names.map(serviceProcess));
     const services = names.flatMap((name, index) => {
-      const pid = owners[index];
-      return pid === undefined ? [] : [{ name, pid }];
+      const owner = owners[index];
+      return owner === undefined ? [] : [{ name, ...owner }];
     });
-    const pids = new Set(owners.filter((pid): pid is number => pid !== undefined));
+    const pids = new Set(services.map(service => service.pid));
     const groups = new Set<number>();
     const launchers = new Set<number>();
+    const observations = services.map(({ pid, heartbeatAt }) => ({ pid, recordedAt: Date.parse(heartbeatAt ?? '') }));
     const directory = resolve('.watchtower/launchers');
     const files = await readdir(directory).catch((error: unknown) => {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return [];
@@ -120,64 +124,54 @@ export async function stopWatching(names: string[]): Promise<void> {
         throw new Error(`Invalid launcher ownership: ${registration}`);
       }
       registrations.push(registration);
-      if (processLive(saved.pid)) {
+      const recordedAt = 'recordedAt' in saved && typeof saved.recordedAt === 'number' ? saved.recordedAt : NaN;
+      if (isProcessLive(saved.pid)) {
         pids.add(saved.pid);
         launchers.add(saved.pid);
       }
-      for (const group of saved.groups as number[]) {
-        if (processLive(-group)) groups.add(group);
+      for (const pid of saved.groups as number[]) {
+        if (isProcessLive(processes.treeTarget(pid))) groups.add(pid);
+        observations.push({ pid, recordedAt });
       }
+      observations.push({ pid: saved.pid, recordedAt });
     }
-    if (pids.has(process.pid)) throw new Error('Refusing to stop the stop command itself');
-    const signal = (pid: number, value: NodeJS.Signals) => {
-      try {
-        process.kill(pid, value);
-      } catch (error: unknown) {
-        if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ESRCH') throw error;
-      }
-    };
-    for (const group of groups) signal(-group, 'SIGTERM');
-    for (const pid of pids) signal(pid, 'SIGTERM');
-    const targets = [...pids, ...[...groups].map(group => -group)];
-    const started = Date.now();
-    let forced = false;
-    while (targets.some(processLive)) {
-      if (!forced && Date.now() - started >= 5000) {
-        for (const target of targets.filter(processLive)) signal(target, 'SIGKILL');
-        forced = true;
-      }
-      if (Date.now() - started >= 10_000) throw new Error(`Timed out stopping Watchtower processes: ${targets.filter(processLive).join(', ')}`);
-      await wait();
+    if (pids.has(process.pid) || [...groups].some(pid => processes.treeTarget(pid) === process.pid)) {
+      throw new Error('Refusing to stop the stop command itself');
     }
+    const skipped = await processes.stopRecorded(pids, groups, observations);
+    for (const pid of skipped) console.warn(`Watchtower: skipped PID ${pid}; could not verify it still belongs to Watchtower`);
     await Promise.all(registrations.map(file => unlink(file).catch((error: unknown) => {
       if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') throw error;
     })));
-    if (services.length === 0 && launchers.size === 0 && groups.size === 0) {
-      console.log('Watchtower: nothing to stop; no configured services or launchers are running');
+    const stoppedServices = services.filter(({ pid }) => !skipped.has(pid));
+    const stoppedLaunchers = [...launchers].filter(pid => !skipped.has(pid));
+    const stoppedGroups = [...groups].filter(pid => !skipped.has(pid));
+    if (stoppedServices.length === 0 && stoppedLaunchers.length === 0 && stoppedGroups.length === 0) {
+      if (pids.size === 0 && groups.size === 0) {
+        console.log('Watchtower: nothing to stop; no configured services or launchers are running');
+      }
     } else {
-      for (const { name, pid } of services) console.log(`Watchtower: stopped ${name} (PID ${pid})`);
-      if (launchers.size > 0) console.log(`Watchtower: stopped launchers (PIDs ${[...launchers].join(', ')})`);
-      if (services.length === 0 && groups.size > 0) {
-        console.log(`Watchtower: stopped remaining service process groups (${[...groups].join(', ')})`);
+      for (const { name, pid } of stoppedServices) console.log(`Watchtower: stopped ${name} (PID ${pid})`);
+      if (stoppedLaunchers.length > 0) console.log(`Watchtower: stopped launchers (PIDs ${stoppedLaunchers.join(', ')})`);
+      if (stoppedServices.length === 0 && stoppedGroups.length > 0) {
+        console.log(`Watchtower: stopped remaining service process ${processes.treeLabel} (${stoppedGroups.join(', ')})`);
       }
     }
   });
 }
 
-function processLive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
-
-function spawnServices(config: WatchtowerConfig, selected: string[], cliFile: string) {
+function spawnServices(config: WatchtowerConfig, selected: string[], cliFile: string, isStopping: () => boolean) {
   const pluginNames = config.plugins.filter(plugin => selected.includes(plugin.name)).map(plugin => plugin.name);
   const commands = [
     ...(config.externalServices ?? []).filter(service => selected.includes(service.name)).map(service => ({ name: service.name, command: service.command })),
-    ...(pluginNames.length > 0 ? [{ name: 'watchtower', command: ['bun', '--watch', cliFile, 'watch', ...pluginNames] }] : []),
+    ...(pluginNames.length > 0 ? [{ name: 'watchtower', command: ['bun', cliFile, 'watch', ...pluginNames] }] : []),
   ];
   if (commands.some(service => service.command.length === 0)) throw new Error('External services need a command');
   return commands.map(service => {
     const [executable, ...parameters] = service.command;
-    const child = spawn(executable!, parameters, { detached: true, stdio: 'inherit' });
+    const child = spawn(executable === 'bun' ? process.execPath : executable!, parameters, processes.serviceSpawnOptions);
+    child.stdout?.pipe(process.stdout, { end: false });
+    child.stderr?.pipe(process.stderr, { end: false });
     const exited = new Promise<void>(resolveExit => {
       child.once('error', error => {
         console.error(`${service.name}: ${error.message}`);
@@ -185,7 +179,7 @@ function spawnServices(config: WatchtowerConfig, selected: string[], cliFile: st
         resolveExit();
       });
       child.once('exit', code => {
-        if (code) process.exitCode = code;
+        if (code && !isStopping()) process.exitCode = code;
         resolveExit();
       });
     });
@@ -222,7 +216,7 @@ async function followServices(names: string[], cliFile: string, stopNames: strin
           process.stdout.write(decoder.write(buffer.subarray(0, bytesRead)));
           position += bytesRead;
         }
-        if ((await missingServices(names)).length === names.length) break;
+        if ((await Promise.all(names.map(serviceProcess))).every(owner => owner === undefined)) break;
         await new Promise(resolveWait => setTimeout(resolveWait, 100));
       }
       process.stdout.write(decoder.end());
@@ -254,28 +248,32 @@ export async function launchServices(config: WatchtowerConfig, selected: string[
   let registered = false;
   const register = async () => {
     if (children.length === 0) return;
+    const ownership = {
+      pid: process.pid, root: process.cwd(), recordedAt: Date.now(),
+      groups: children.flatMap(({ child }) => child.pid && child.exitCode === null && child.signalCode === null ? [child.pid] : []),
+    };
     await mkdir(resolve(registration, '..'), { recursive: true });
-    await writeFile(registration, JSON.stringify({ pid: process.pid, root: process.cwd(), groups: children.flatMap(({ child }) => child.pid ? [child.pid] : []) }));
+    await writeFile(registration, JSON.stringify(ownership));
     registered = true;
   };
-  let stopping = false;
+  let stopping: Promise<void> | undefined;
   const stop = () => {
     if (stopping) return;
-    stopping = true;
-    for (const { child } of children) {
-      if (!child.pid || child.exitCode !== null || child.signalCode !== null) continue;
+    stopping = Promise.all(children.map(async ({ child }) => {
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
       try {
-        process.kill(-child.pid, 'SIGTERM');
+        await stopProcessTree(child.pid);
       } catch (error: unknown) {
-        if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ESRCH') console.error(error);
+        console.error(error);
+        process.exitCode = 1;
       }
-    }
+    })).then(() => undefined);
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   try {
     await assertServicesAvailable(selected);
-    if (!stopping) children = spawnServices(config, selected, cliFile);
+    if (!stopping) children = spawnServices(config, selected, cliFile, () => stopping !== undefined);
     await register();
     await Promise.all(children.map(child => child.exited));
   } catch (error: unknown) {
@@ -284,6 +282,7 @@ export async function launchServices(config: WatchtowerConfig, selected: string[
     await Promise.all(children.map(child => child.exited));
     if (!interrupted) throw error;
   } finally {
+    await stopping;
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
     if (registered) await unlink(registration).catch((error: unknown) => {

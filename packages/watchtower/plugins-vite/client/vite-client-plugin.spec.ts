@@ -128,7 +128,7 @@ describe('optional browser observations', () => {
     expect(state().status).toBe('issues');
     expect(state().clients[sessionId]?.issues[0]?.message).toBe('Startup failed');
     expect(state()).not.toHaveProperty('validatedRevision');
-    expect(vi.mocked(writeFile).mock.calls.every(([file]) => String(file).includes('.watchtower/vite-client/state.json'))).toBe(true);
+    expect(vi.mocked(writeFile).mock.calls.every(([file]) => String(file).replaceAll('\\', '/').includes('.watchtower/vite-client/state.json'))).toBe(true);
   });
 
   it('invalidates on source updates and rejects old or relabelled page reports', async () => {

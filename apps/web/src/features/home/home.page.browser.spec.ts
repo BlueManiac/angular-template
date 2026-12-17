@@ -5,6 +5,13 @@ import { render } from 'vitest-browser-angular';
 import { HomePage } from './home.page';
 
 describe('HomePage in a browser', () => {
+  it('applies the external component stylesheet', async () => {
+    render(HomePage);
+    const counter = screen.getByRole('region', { name: '0 local edits' });
+
+    await expect.poll(() => getComputedStyle(counter).display).toBe('flex');
+  });
+
   it('updates the counter after a real button interaction', async () => {
     render(HomePage);
     const user = userEvent.setup();

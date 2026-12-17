@@ -22,6 +22,10 @@ bun run dev
 
 Open [localhost:5173](http://localhost:5173). Press Ctrl+C to stop the services.
 
+On Windows, use the native Bun installer and run the same commands in PowerShell. No WSL or Git Bash is required.
+If the installer warns that another Bun command takes precedence, put the native
+binary first for your current PowerShell session: `$env:Path = "$HOME\.bun\bin;$env:Path"`.
+
 ## Commands
 
 - `bun run check`: validate the app, starting or reusing Watchtower services.
