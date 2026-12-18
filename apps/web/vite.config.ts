@@ -9,23 +9,8 @@ import { angularCompilationActivityPlugin } from '@angular-template/watchtower/v
 import { agentDevServerNitroDiagnostics } from '@angular-template/watchtower/vite/nitro';
 import { watchtowerServerPlugin } from '@angular-template/watchtower/vite/server';
 import { watchtowerClientPlugin } from '@angular-template/watchtower/vite/client';
-import { inputMatches, snapshotInputs, type InputDefinition } from '@angular-template/watchtower';
-
-export const viteInputs: InputDefinition = {
-  directories: ['src', 'public'],
-  files: [
-    'index.html',
-    'package.json',
-    'tsconfig.json',
-    'tsconfig.app.json',
-    'vite.config.ts',
-  ],
-  accepts: file => file.startsWith('public/') || (
-    !file.endsWith('.spec.ts') && (file.startsWith('src/') || file.endsWith('.ts'))
-  ),
-};
-
-export const viteInputSnapshot = (root = process.cwd()) => snapshotInputs(viteInputs, root);
+import { inputMatches } from '@angular-template/watchtower';
+import { viteInputs, viteInputSnapshot } from './watchtower.inputs.ts';
 
 const outputDirectory = fileURLToPath(new URL('../../dist/web/', import.meta.url));
 

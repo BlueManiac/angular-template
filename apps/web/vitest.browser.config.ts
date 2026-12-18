@@ -2,14 +2,7 @@ import angular from '@analogjs/vite-plugin-angular';
 import { playwright } from '@vitest/browser-playwright';
 import { configDefaults, defineConfig } from 'vitest/config';
 import TestServiceReporter from '@angular-template/watchtower/vitest';
-import { snapshotInputs, type InputDefinition } from '@angular-template/watchtower';
-
-export const browserTestInputs: InputDefinition = {
-  directories: ['src'],
-  files: ['package.json', 'tsconfig.json', 'tsconfig.app.json', 'vitest.browser.config.ts'],
-  accepts: file => !file.endsWith('.spec.ts') || file.endsWith('.browser.spec.ts'),
-};
-export const browserTestInputSnapshot = (root = process.cwd()) => snapshotInputs(browserTestInputs, root);
+import { browserTestInputSnapshot } from './watchtower.inputs.ts';
 
 export default defineConfig({
   plugins: [angular({ include: ['src/**/*.ts'], tsconfig: 'tsconfig.app.json' })],

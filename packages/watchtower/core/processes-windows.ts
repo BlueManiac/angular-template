@@ -59,7 +59,14 @@ export async function verifyWindowsOwners(owners: readonly ({ pid: number; heart
     const recordedAt = Date.parse(owner?.heartbeatAt ?? '');
     return owner && validTimestamp(recordedAt) ? { pid: owner.pid, recordedAt } : undefined;
   });
-  const verified = await verifiedObservations(observations, false);
+  let verified: Set<number>;
+  if (process.versions.bun && observations.some(Boolean)) {
+    const { verifyWindowsProcess } = await import('./processes-windows-native.ts');
+    verified = new Set(observations.flatMap((record, index) =>
+      record && verifyWindowsProcess(record.pid, record.recordedAt) ? [index] : []));
+  } else {
+    verified = await verifiedObservations(observations, false);
+  }
   // Without a usable timestamp, keep treating a live PID as an owner rather than starting a duplicate.
   return owners.map((owner, index) =>
     observations[index] === undefined || verified.has(index) ? owner?.pid : undefined);

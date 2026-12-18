@@ -1,28 +1,7 @@
 import angular from '@analogjs/vite-plugin-angular';
 import { defineConfig } from 'vitest/config';
 import TestServiceReporter from '@angular-template/watchtower/vitest';
-import { snapshotInputs, type InputDefinition } from '@angular-template/watchtower';
-
-export const vitestInputs: InputDefinition = {
-  directories: ['src'],
-  files: [
-    'package.json',
-    'eslint.config.mjs',
-    'stylelint.config.json',
-    'tsconfig.json',
-    'tsconfig.app.json',
-    'tsconfig.spec.json',
-    'tsconfig.watchtower.json',
-    'vite.config.ts',
-    'vitest.config.ts',
-    'vitest.browser.config.ts',
-    'drizzle.config.ts',
-    'watchtower.config.ts',
-  ],
-  accepts: file => file.startsWith('src/')
-    ? !file.endsWith('.browser.spec.ts')
-    : /\.(?:[cm]?[jt]sx?|json)$/.test(file),
-};
+import { testInputSnapshot } from './watchtower.inputs.ts';
 
 export const vitestTsconfigs = [
   'tsconfig.json',
@@ -30,8 +9,6 @@ export const vitestTsconfigs = [
   'tsconfig.spec.json',
   'tsconfig.watchtower.json',
 ];
-export const testInputSnapshot = (root = process.cwd()) => snapshotInputs(vitestInputs, root);
-
 export default defineConfig({
   server: { watch: { ignored: ['**/.agent/**', '**/.watchtower/**'] } },
   test: {

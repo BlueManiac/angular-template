@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -12,6 +12,29 @@ import { typecheckPlugin } from '../plugins/typecheck';
 
 const fixtureInputs = { directories: ['src'], files: ['watchtower.config.ts'] };
 const windows = process.platform === 'win32';
+
+it.skipIf(!windows)('verifies live, reused and missing Windows process owners in Bun', async () => {
+  const moduleUrl = new URL('./processes-windows.ts', import.meta.url).href;
+  const script = `
+    const { verifyWindowsOwners } = await import(${JSON.stringify(moduleUrl)});
+    const pid = Number(process.argv[1]);
+    const now = Date.now();
+    const result = await verifyWindowsOwners([
+      { pid, heartbeatAt: new Date(now).toISOString() },
+      { pid, heartbeatAt: new Date(now - 60000).toISOString() },
+      { pid: 2147483647, heartbeatAt: new Date(now).toISOString() },
+      { pid, heartbeatAt: 'invalid' },
+      undefined,
+    ]);
+    console.log(JSON.stringify(result));
+  `;
+  const execute = promisify(execFile);
+  const bun = (await execute('bun', ['--eval', 'console.log(process.execPath)'])).stdout.trim();
+  const { stdout } = await execute(bun, ['--eval', script, String(process.pid)], {
+    windowsHide: true, env: { ...process.env, PATH: dirname(bun) },
+  });
+  expect(JSON.parse(stdout)).toEqual([process.pid, null, null, process.pid, null]);
+});
 
 it.skipIf(!windows)('leaves a reused PID alone and starts a replacement service', async () => {
   await mkdir('.agent', { recursive: true });

@@ -295,7 +295,9 @@ and uses `.watchtower/launchers/` ownership records to stop launcher child trees
 On Unix it allows five seconds for graceful shutdown before forcing termination.
 On Windows it force-stops recorded trees only if their PIDs still refer to
 processes that predate the ownership record. On startup, a PID that belongs to
-a newer process does not prevent the service from restarting. If a PID is
+a newer process does not prevent the service from restarting. Bun checks process
+creation times through the Windows API; Node uses PowerShell for the same check.
+If a PID is
 skipped, check its ownership before stopping anything manually. Repeated stop calls are safe;
 diagnostic state and logs are retained. A subsequent `watchtower` or
 `watchtower:watch` starts the services again.

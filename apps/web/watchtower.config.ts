@@ -3,12 +3,11 @@ import { eslintPlugin } from '@angular-template/watchtower/plugins/eslint';
 import { stylelintPlugin } from '@angular-template/watchtower/plugins/stylelint';
 import { typecheckPlugin } from '@angular-template/watchtower/plugins/typecheck';
 import { reportBrowserObservations } from '@angular-template/watchtower/vite/browser-status';
-import { viteInputSnapshot } from './vite.config';
-import { testInputSnapshot } from './vitest.config';
-import { browserTestInputSnapshot } from './vitest.browser.config';
+import { browserTestInputSnapshot, testInputSnapshot, viteInputSnapshot } from './watchtower.inputs.ts';
 
 const toolingFiles = [
   'watchtower.config.ts',
+  'watchtower.inputs.ts',
   'package.json',
 ];
 
@@ -63,6 +62,7 @@ export default defineConfig({
           'package.json',
           'stylelint.config.json',
           'watchtower.config.ts',
+          'watchtower.inputs.ts',
         ],
         accepts: file => file.endsWith('.css'),
       },
