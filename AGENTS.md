@@ -66,7 +66,7 @@ This template uses Angular with Analog, Vite, Bun, Drizzle, Turso and Vitest.
 
 ## Definition Of Done
 
-A change is complete when its behavior works, feature boundaries remain clear, incremental validation is healthy, and server or build-path changes pass a final production build.
+A change is complete when its behavior works, feature boundaries remain clear, and incremental validation is healthy.
 
 ## Workflow
 
@@ -90,6 +90,6 @@ A change is complete when its behavior works, feature boundaries remain clear, i
 - Use root `bun run dev` for foreground logs and `bun run stop` to stop configured services. Ctrl+C in `dev` also stops all configured services, including reused ones.
 - Before service recovery, inspect ownership, PID, and heartbeat in `.watchtower/<service>/service.json`. Reuse user-managed services; never start a second app development server. Let HMR/config reload handle normal edits; restart only affected unhealthy services, once per shared PID.
 - For an explicitly requested full reset, inspect ownership, run `bun run stop`, then `bun run dev`.
-- Run a final production build only for server or production-build-path changes. Stop the app services before building and restore the expected services afterward; never build alongside a live app development server.
+- Keep Watchtower running for routine validation, including server and build-path changes. Leave production builds to CI unless the user explicitly requests a local build. For a requested local build, stop app services before building and restore them afterward; never build alongside a live app development server.
 - For browser-dependent work, inspect `.watchtower/vite-client/state.json` separately from service health. Missing observations are unknown, not healthy; load a fresh document after source changes or disconnects.
 - See the [Watchtower README](packages/watchtower/README.md) for configuration, service lifecycle, recovery, browser observations, and stress-test cleanup.
