@@ -266,7 +266,9 @@ only a missing subset preserves the current session's output.
 From `apps/web`, use `bun ../../packages/watchtower/cli.ts status` for inspection
 without automatic startup.
 
-Both startup commands share this lock and can run in either order or concurrently.
+Managed `check`, `up`, `start`, and `watch` startup share this lock and can run
+in either order or concurrently. The lock does not coordinate independently
+started processes.
 `watchtower:watch` starts only missing services through the same background
 launcher, then stays attached to `.watchtower/launcher.log`, including when every
 service was already running. It prints up to the last 16 KiB of output before

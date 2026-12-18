@@ -6,7 +6,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { isProcessLive } from './process-liveness.ts';
 import { posixProcesses } from './processes-posix.ts';
 import { windowsProcesses } from './processes-windows.ts';
-import { assertServicesAvailable, serviceProcess, serviceProcessIds } from './runner.ts';
+import { assertServicesAvailable, runWatchtower, serviceProcess, serviceProcessIds } from './runner.ts';
 import type { WatchtowerConfig } from './types.ts';
 
 const startupTimeoutMs = 30_000;
@@ -66,7 +66,7 @@ export async function ensureWatching(names: string[], cliFile: string, allNames 
     const logFile = resolve('.watchtower/launcher.log');
     if ((await missingServices(allNames)).length === allNames.length) await writeFile(logFile, '');
     const output = openSync(logFile, 'a');
-    const child = spawn(process.execPath, [cliFile, 'start', ...missing], {
+    const child = spawn(process.execPath, [cliFile, '_launch', ...missing], {
       ...processes.launcherSpawnOptions,
       stdio: ['ignore', output, output],
       env: {
@@ -164,7 +164,7 @@ function spawnServices(config: WatchtowerConfig, selected: string[], cliFile: st
   const pluginNames = config.plugins.filter(plugin => selected.includes(plugin.name)).map(plugin => plugin.name);
   const commands = [
     ...(config.externalServices ?? []).filter(service => selected.includes(service.name)).map(service => ({ name: service.name, command: service.command })),
-    ...(pluginNames.length > 0 ? [{ name: 'watchtower', command: ['bun', cliFile, 'watch', ...pluginNames] }] : []),
+    ...(pluginNames.length > 0 ? [{ name: 'watchtower', command: ['bun', cliFile, '_watch', ...pluginNames] }] : []),
   ];
   if (commands.some(service => service.command.length === 0)) throw new Error('External services need a command');
   return commands.map(service => {
@@ -172,18 +172,21 @@ function spawnServices(config: WatchtowerConfig, selected: string[], cliFile: st
     const child = spawn(executable === 'bun' ? process.execPath : executable!, parameters, processes.serviceSpawnOptions);
     child.stdout?.pipe(process.stdout, { end: false });
     child.stderr?.pipe(process.stderr, { end: false });
+    let finished = false;
     const exited = new Promise<void>(resolveExit => {
       child.once('error', error => {
+        finished = true;
         console.error(`${service.name}: ${error.message}`);
         process.exitCode = 1;
         resolveExit();
       });
       child.once('exit', code => {
+        finished = true;
         if (code && !isStopping()) process.exitCode = code;
         resolveExit();
       });
     });
-    return { child, exited };
+    return { child, exited, isFinished: () => finished };
   });
 }
 
@@ -235,7 +238,7 @@ async function followServices(names: string[], cliFile: string, stopNames: strin
   }
 }
 
-export async function launchServices(config: WatchtowerConfig, selected: string[], cliFile: string, reuseLive = false): Promise<void> {
+export async function launchServices(config: WatchtowerConfig, selected: string[], cliFile: string, reuseLive = false, lockHeld = false): Promise<void> {
   if (reuseLive) {
     await followServices(selected, cliFile, [
       ...config.plugins.map(plugin => plugin.name),
@@ -272,9 +275,19 @@ export async function launchServices(config: WatchtowerConfig, selected: string[
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   try {
-    await assertServicesAvailable(selected);
-    if (!stopping) children = spawnServices(config, selected, cliFile, () => stopping !== undefined);
-    await register();
+    const start = async () => {
+      await assertServicesAvailable(selected);
+      if (!stopping) children = spawnServices(config, selected, cliFile, () => stopping !== undefined);
+      await register();
+    };
+    if (lockHeld) {
+      await start();
+    } else {
+      await withStartupLock(async deadline => {
+        await start();
+        await waitForServices(selected, deadline, () => stopping !== undefined || children.some(child => child.isFinished()));
+      });
+    }
     await Promise.all(children.map(child => child.exited));
   } catch (error: unknown) {
     const interrupted = stopping;
@@ -289,4 +302,24 @@ export async function launchServices(config: WatchtowerConfig, selected: string[
       if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') throw error;
     });
   }
+}
+
+export async function watchServices(config: WatchtowerConfig): Promise<void> {
+  let failure: unknown;
+  let failed = false;
+  let started: Promise<void> | undefined;
+  await withStartupLock(async deadline => {
+    started = runWatchtower(config).catch((error: unknown) => {
+      failed = true;
+      failure = error;
+    });
+    try {
+      await waitForServices(config.plugins.map(plugin => plugin.name), deadline, () => failed);
+    } catch (error: unknown) {
+      if (failed) throw failure;
+      throw error;
+    }
+  });
+  await started;
+  if (failed) throw failure;
 }

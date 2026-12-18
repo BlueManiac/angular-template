@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureWatching, launchServices, stopWatching } from './core/launcher.ts';
+import { ensureWatching, launchServices, stopWatching, watchServices } from './core/launcher.ts';
 import { reportServices } from './core/service-health.ts';
 import { runWatchtower } from './core/runner.ts';
 import type { WatchtowerConfig } from './core/types.ts';
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
     }
 
     await stopWatching(names);
-  } else if (command === 'watch') {
+  } else if (command === 'watch' || command === '_watch') {
     const plugins = args.length > 0
       ? config.plugins.filter(plugin => args.includes(plugin.name))
       : config.plugins;
@@ -67,15 +67,16 @@ async function main(): Promise<void> {
       throw new Error('watch accepts standalone plugin names only');
     }
 
-    await runWatchtower({ ...config, plugins });
-  } else if (command === 'up' || command === 'start') {
+    if (command === '_watch') await runWatchtower({ ...config, plugins });
+    else await watchServices({ ...config, plugins });
+  } else if (command === 'up' || command === 'start' || command === '_launch') {
     if (command === 'up' && args.length > 0) {
       throw new Error('up starts all configured services; use watch for individual plugins');
     }
 
-    const selected = command === 'start' && args.length > 0 ? args : defaults;
+    const selected = command !== 'up' && args.length > 0 ? args : defaults;
 
-    await launchServices(config, selected, cliFile, command === 'up');
+    await launchServices(config, selected, cliFile, command === 'up', command === '_launch');
   } else {
     throw new Error('Usage: watchtower <check|up|watch|status|stop> [service...] [--json]');
   }

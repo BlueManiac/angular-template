@@ -367,6 +367,118 @@ externalServices: [{ name: 'external', snapshot, command: ${JSON.stringify(['bun
   }
 }, 20000);
 
+it('waits for a managed start to register before a concurrent check can launch it again', async () => {
+  await mkdir('.agent', { recursive: true });
+  const directory = await mkdtemp(resolve('.agent/watchtower-start-race-spec-'));
+  const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
+  const stateUrl = new URL('./service-storage.ts', import.meta.url).href;
+  const external = `
+import { appendFileSync, existsSync } from 'node:fs';
+import { persistServiceState } from '${stateUrl}';
+appendFileSync('starts.log', process.pid + '\\n');
+while (!existsSync('release-start')) await new Promise(resolve => setTimeout(resolve, 10));
+const now = new Date().toISOString();
+await persistServiceState('external', { status: 'ready', updatedAt: now, validatedRevision: 'current',
+  server: { pid: process.pid, heartbeatAt: now }, diagnostics: [] });
+setInterval(() => {}, 1000);
+`;
+  await writeFile(resolve(directory, 'watchtower.config.ts'), `
+import { appendFileSync } from 'node:fs';
+appendFileSync('config-loaded.log', 'loaded\\n');
+export default { plugins: [], externalServices: [{
+  name: 'external', snapshot: () => ({ revision: 'current', files: new Map() }),
+  command: ${JSON.stringify(['bun', '--eval', external])},
+}] };
+`);
+  const child = spawn('bun', [cli, 'start', 'external'], { cwd: directory, stdio: 'ignore' });
+  const exited = new Promise<void>((done, reject) => {
+    child.once('error', reject);
+    child.once('exit', () => done());
+  });
+  const execute = promisify(execFile);
+  let checking: Promise<{ stdout: string; stderr: string }> | undefined;
+  try {
+    await vi.waitFor(async () => expect((await readFile(resolve(directory, 'starts.log'), 'utf8')).trim()).toMatch(/^\d+$/), { timeout: 8000 });
+    checking = execute('bun', [cli, 'check', '--json'], { cwd: directory });
+    await vi.waitFor(async () => expect((await readFile(resolve(directory, 'config-loaded.log'), 'utf8')).trim().split('\n').length).toBeGreaterThanOrEqual(2), { timeout: 8000 });
+    const lock = JSON.parse(await readFile(resolve(directory, '.watchtower/start.lock'), 'utf8')) as { pid: number };
+    expect(lock.pid).toBe(child.pid);
+    await writeFile(resolve(directory, 'release-start'), '');
+    const result = await checking;
+    const pid = (JSON.parse(result.stdout) as { pid: number }).pid;
+    expect((await readFile(resolve(directory, 'starts.log'), 'utf8')).trim().split('\n')).toEqual([String(pid)]);
+    expect(() => process.kill(pid, 0)).not.toThrow();
+  } finally {
+    await writeFile(resolve(directory, 'release-start'), '');
+    await checking?.catch(() => undefined);
+    await execute('bun', [cli, 'stop'], { cwd: directory });
+    await exited;
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 20000);
+
+it('releases the startup lock when a managed service fails before registering', async () => {
+  await mkdir('.agent', { recursive: true });
+  const directory = await mkdtemp(resolve('.agent/watchtower-start-failure-spec-'));
+  const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
+  await writeFile(resolve(directory, 'watchtower.config.ts'), `
+export default { plugins: [], externalServices: [{
+  name: 'external', snapshot: () => ({ revision: 'current', files: new Map() }),
+  command: ${JSON.stringify(['bun', '--eval', 'process.exit(1)'])},
+}] };
+`);
+  try {
+    const execute = promisify(execFile);
+    await expect(execute('bun', [cli, 'start', 'external'], { cwd: directory, timeout: 8000 }))
+      .rejects.toMatchObject({ stderr: expect.stringContaining('did not register') });
+    await expect(readFile(resolve(directory, '.watchtower/start.lock'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 12000);
+
+it('waits for the managed startup lock before starting a direct watch', async () => {
+  await mkdir('.agent', { recursive: true });
+  const directory = await mkdtemp(resolve('.agent/watchtower-watch-race-spec-'));
+  await mkdir(resolve(directory, '.watchtower'), { recursive: true });
+  const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
+  await writeFile(resolve(directory, 'watchtower.config.ts'), `
+import { appendFileSync } from 'node:fs';
+appendFileSync('config-loaded.log', 'loaded\\n');
+export default { plugins: [{
+  name: 'probe', snapshot: () => ({ revision: 'current', files: new Map() }),
+  check: () => ({ diagnostics: [] }),
+}] };
+`);
+  const lock = resolve(directory, '.watchtower/start.lock');
+  await writeFile(lock, JSON.stringify({ pid: process.pid }));
+  let ownsLock = true;
+  const child = spawn('bun', [cli, 'watch'], { cwd: directory, stdio: 'ignore' });
+  const exited = new Promise<void>((done, reject) => {
+    child.once('error', reject);
+    child.once('exit', () => done());
+  });
+  const execute = promisify(execFile);
+  try {
+    await vi.waitFor(async () => expect(await readFile(resolve(directory, 'config-loaded.log'), 'utf8')).toContain('loaded'), { timeout: 8000 });
+    await new Promise(resolveWait => setTimeout(resolveWait, 300));
+    await expect(readFile(resolve(directory, '.watchtower/probe/service.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await rm(lock);
+    ownsLock = false;
+    await vi.waitFor(async () => {
+      const state = JSON.parse(await readFile(resolve(directory, '.watchtower/probe/service.json'), 'utf8')) as { server: { pid: number } };
+      expect(state.server.pid).toBe(child.pid);
+    }, { timeout: 8000 });
+    const result = await execute('bun', [cli, 'check', '--json'], { cwd: directory });
+    expect(JSON.parse(result.stdout)).toMatchObject({ pid: child.pid, status: 'ready' });
+  } finally {
+    if (ownsLock) await rm(lock, { force: true });
+    await execute('bun', [cli, 'stop'], { cwd: directory });
+    await exited;
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 20000);
+
 it('starts opt-in external services only when selected, reuses them and stops them with foreground services', async () => {
   await mkdir('.agent', { recursive: true });
   const directory = await mkdtemp(resolve('.agent/watchtower-opt-in-spec-'));
